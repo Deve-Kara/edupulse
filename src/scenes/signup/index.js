@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogActions,
   Grid,
+  CircularProgress,
 } from "@mui/material";
 import { tokens } from "../../theme";
 import { apiRequest } from "../../api";
@@ -29,6 +30,27 @@ const ErrorDialog = ({ open, title, message, onClose }) => (
         OK
       </Button>
     </DialogActions>
+  </Dialog>
+);
+
+// Loading dialog component
+const LoadingDialog = ({ open, message = "Creating your account..." }) => (
+  <Dialog open={open} disableEscapeKeyDown maxWidth="xs" fullWidth>
+    <DialogContent
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 4,
+        gap: 2,
+      }}
+    >
+      <CircularProgress />
+      <Typography variant="body1" align="center">
+        {message}
+      </Typography>
+    </DialogContent>
   </Dialog>
 );
 
@@ -424,6 +446,8 @@ export default function Signup({ isMobile }) {
         message={errorDialog.message}
         onClose={() => setErrorDialog({ open: false, title: "", message: "" })}
       />
+
+      <LoadingDialog open={isSubmitting} message="Creating your account..." />
     </Box>
   );
 }

@@ -133,6 +133,7 @@ function App() {
                   onLogout={handleLogout}
                   user={user}
                 />
+                {/* User header section */}
                 {isLoggedIn && (
                   <Box display="flex" justifyContent="space-between">
                     <Typography variant="h4" sx={{ ml: 2, mb: 1 }}>
@@ -158,6 +159,7 @@ function App() {
                         textTransform: "capitalize",
                       }}
                     >
+                      {/* User title */}
                       {isLoading ? (
                         "Loading user..."
                       ) : (
@@ -172,61 +174,42 @@ function App() {
                   </Box>
                 )}
               </header>
+              {/* Body content, page content */}
               <section className="page-scroll-area">
                 <Routes>
-                  {user?.role === "student" ? (
+                  {user?.role === "student" && (
                     <Route path="/" element={<StudentDashboard />} />
-                  ) : (
-                    <Route path="/" element={<Dashboard />}></Route>
                   )}
-                  {user?.role !== "student" && (
-                    <Route path="/students" element={<Students />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/teachers" element={<Teachers />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/classes" element={<Classes />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/attendance" element={<Attendance />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/exams-grades" element={<Exams />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route
-                      path="/assignments"
-                      element={<Assignments />}
-                    ></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/fees" element={<Fees />}></Route>
-                  )}
-                  <Route path="/messages" element={<Messages />}></Route>
-                  {user?.role !== "student" && (
-                    <Route
-                      path="/notifications"
-                      element={<Notifications />}
-                    ></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/timetable" element={<Timetable />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route
-                      path="/reports-analytics"
-                      element={<Reports user={user} />}
-                    ></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/users-roles" element={<Users />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/account" element={<Account />}></Route>
-                  )}
-                  {user?.role !== "student" && (
-                    <Route path="/settings" element={<Settings />}></Route>
+                  {user?.role === "super-admin" && (
+                    <>
+                      <Route path="/" element={<Dashboard />}></Route>
+                      <Route path="/students" element={<Students />}></Route>
+                      <Route path="/teachers" element={<Teachers />}></Route>
+                      <Route path="/classes" element={<Classes />}></Route>
+                      <Route
+                        path="/attendance"
+                        element={<Attendance />}
+                      ></Route>
+                      <Route path="/exams-grades" element={<Exams />}></Route>
+                      <Route
+                        path="/assignments"
+                        element={<Assignments />}
+                      ></Route>
+                      <Route path="/fees" element={<Fees />}></Route>
+                      <Route
+                        path="/notifications"
+                        element={<Notifications />}
+                      ></Route>
+                      <Route path="/timetable" element={<Timetable />}></Route>
+                      <Route
+                        path="/reports-analytics"
+                        element={<Reports user={user} />}
+                      ></Route>
+                      <Route path="/users-roles" element={<Users />}></Route>
+                      <Route path="/account" element={<Account />}></Route>
+                      <Route path="/settings" element={<Settings />}></Route>
+                      <Route path="/messages" element={<Messages />}></Route>
+                    </>
                   )}
                 </Routes>
               </section>

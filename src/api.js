@@ -1,9 +1,7 @@
 import axios from "axios";
 
 export const AUTH_TOKEN_KEY = process.env.AUTH_TOKEN_KEY;
-const API_BASE_URL =
-  process.env.API_BASE_URL || "https://backendedupulse.onrender.com";
-// https://eduback-ixz9.onrender.com
+const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:5000";
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {

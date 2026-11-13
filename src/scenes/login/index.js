@@ -246,7 +246,7 @@ export default function Login({ isMobile, onLogin }) {
         errorMessage = submitError.message;
       }
 
-      showErrorDialog("Login Failed", errorMessage);
+      showErrorDialog("Login Failed due to:", errorMessage);
     } finally {
       setIsSubmitting(false);
     }

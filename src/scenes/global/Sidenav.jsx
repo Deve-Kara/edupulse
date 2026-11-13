@@ -78,7 +78,7 @@ const Sidenav = ({ isMobile = false, onNavigate, user }) => {
     <Box
       sx={{
         // change height if student to avoid covering messages page
-        height: isStudent ? "calc(100vh - 70px)" : "100%",
+        height: "100dvh",
         "& .ps-sidebar-root": { border: "none" },
         [`& .${sidebarClasses.container}`]: {
           backgroundColor: colors.primary[400],
