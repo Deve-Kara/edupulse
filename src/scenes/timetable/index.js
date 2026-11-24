@@ -208,7 +208,10 @@ const Timetable = () => {
     setTimetableData({
       classLevel: timetable.classLevel,
       day: timetable.day,
-      periods: timetable.periods,
+      periods: timetable.periods.map((period) => ({
+        ...period,
+        teacher: period.teacher?._id || period.teacher,
+      })),
     });
     setOpen(true);
   };

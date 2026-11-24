@@ -40,6 +40,7 @@ const Assignments = () => {
 
   // State Management
   const [assignments, setAssignments] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [search, setSearch] = useState("");
@@ -48,6 +49,10 @@ const Assignments = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const availableSubjects =
+    subjects.length > 0
+      ? subjects.map((subject) => subject.name)
+      : ["Mathematics", "English", "Science"];
 
   const [formData, setFormData] = useState({
     title: "",
@@ -86,6 +91,17 @@ const Assignments = () => {
   useEffect(() => {
     fetchAssignments();
   }, [fetchAssignments]);
+
+  useEffect(() => {
+    apiRequest
+      .get("/api/subjects")
+      .then((response) => setSubjects(response.data.subjects || []))
+      .catch((err) =>
+        setError(
+          err.response?.data?.error || "Failed to fetch available subjects",
+        ),
+      );
+  }, []);
 
   // Auto-clear success message after 3 seconds
   useEffect(() => {
@@ -444,9 +460,11 @@ const Assignments = () => {
             }}
           >
             <MenuItem value="">All Subjects</MenuItem>
-            <MenuItem value="Mathematics">Mathematics</MenuItem>
-            <MenuItem value="English">English</MenuItem>
-            <MenuItem value="Science">Science</MenuItem>
+            {availableSubjects.map((subject) => (
+              <MenuItem key={subject} value={subject}>
+                {subject}
+              </MenuItem>
+            ))}
             <MenuItem value="History">History</MenuItem>
             <MenuItem value="Geography">Geography</MenuItem>
             <MenuItem value="Biology">Biology</MenuItem>
@@ -579,9 +597,11 @@ const Assignments = () => {
                   label="Subject *"
                   onChange={handleInputChange}
                 >
-                  <MenuItem value="Mathematics">Mathematics</MenuItem>
-                  <MenuItem value="English">English</MenuItem>
-                  <MenuItem value="Science">Science</MenuItem>
+                  {availableSubjects.map((subject) => (
+                    <MenuItem key={subject} value={subject}>
+                      {subject}
+                    </MenuItem>
+                  ))}
                   <MenuItem value="History">History</MenuItem>
                   <MenuItem value="Geography">Geography</MenuItem>
                   <MenuItem value="Biology">Biology</MenuItem>

@@ -72,9 +72,13 @@ EduPulse is built following the **Clean Code** philosophy and industry-standard 
    Create a `.env` file in the root directory:
 
    ```env
-   REACT_APP_API_URL=your_backend_api_url
-   MONGODB_URI=your_mongodb_connection_string
+   REACT_APP_API_BASE_URL=http://localhost:5000
+   REACT_APP_AUTH_TOKEN_KEY=edupulse_token
    ```
+
+   Set `REACT_APP_API_BASE_URL` to the deployed backend URL for production. The
+   backend separately requires `MONGO_URI`, `JWT_SECRET`, and `PORT` in its
+   `eduback/.env` file.
 
 4. **Launch Application:**
    ```bash

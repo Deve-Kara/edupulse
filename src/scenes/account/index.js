@@ -20,7 +20,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  // Alert,
+  Alert,
   Tabs,
   Tab,
   Paper,
@@ -54,8 +54,9 @@ const Account = () => {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
-  const { user } = useContext(AuthContext);
+  const { user, setUser } = useContext(AuthContext);
   const colorMode = useContext(ColorModeContext);
+  const [accountMessage, setAccountMessage] = useState(null);
 
   const displayName = user?.name?.trim() || "Super Admin";
   const displayRole = user?.role || "super-admin";
@@ -144,12 +145,26 @@ const Account = () => {
 
   const handleProfileSave = async () => {
     try {
-      // API call to update profile
-      await apiRequest.put("/api/admin/update-profile", profileData);
+      const response = await apiRequest.put(
+        "/api/admin/update-profile",
+        profileData,
+      );
+      setUser(response.data.user);
+      setProfileData((prev) => ({ ...prev, ...response.data.user }));
       setEditMode(false);
-      // Show success message
+      setAccountMessage({
+        severity: "success",
+        text: response.data.message || "Profile updated successfully.",
+      });
     } catch (error) {
       console.error("Failed to update profile:", error);
+      setAccountMessage({
+        severity: "error",
+        text:
+          error.response?.data?.error ||
+          error.response?.data?.message ||
+          "Failed to update profile.",
+      });
     }
   };
 
@@ -175,9 +190,19 @@ const Account = () => {
         newPassword: "",
         confirmPassword: "",
       });
-      // Show success message
+      setAccountMessage({
+        severity: "success",
+        text: "Password changed successfully.",
+      });
     } catch (error) {
       console.error("Failed to change password:", error);
+      setAccountMessage({
+        severity: "error",
+        text:
+          error.response?.data?.error ||
+          error.response?.data?.message ||
+          "Failed to change password.",
+      });
     }
   };
 
@@ -204,6 +229,15 @@ const Account = () => {
 
   return (
     <Box m={isMobile ? "10px" : "20px"}>
+      {accountMessage && (
+        <Alert
+          severity={accountMessage.severity}
+          sx={{ mb: 2 }}
+          onClose={() => setAccountMessage(null)}
+        >
+          {accountMessage.text}
+        </Alert>
+      )}
       {/* Header */}
       <Box mb={3}>
         <Typography variant={isMobile ? "h4" : "h3"} fontWeight="bold" mb={1}>
