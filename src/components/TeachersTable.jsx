@@ -1,7 +1,6 @@
 import * as XLSX from "xlsx";
 import { useState, useEffect, useCallback } from "react";
 import { useContext } from "react";
-// import { apiRequest } from "../api";
 import { AuthContext } from "../context/AuthContext";
 import { apiRequest } from "../api";
 import {
@@ -15,10 +14,6 @@ import {
   DialogContent,
   DialogActions,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Grid,
   Avatar,
   Divider,
@@ -48,7 +43,7 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
     if (!user?.school_name) return;
     try {
       const response = await apiRequest.get(
-        `http://localhost:5000/api/admin/teachers/${user.school_name}`,
+        `http://localhost:5000/api/teachers/${user.school_name}`,
       );
       setTeachers(response.data.teachers || []);
     } catch (error) {
@@ -61,9 +56,10 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
     fetchTeachers();
   }, [page, search, classFilter, refresh, fetchTeachers]);
 
+  // Successfully done....
   const deleteTeacher = async (id) => {
     try {
-      await apiRequest.delete(`/api/admin/delete-teacher/${id}`);
+      await apiRequest.delete(`/api/teachers/${id}`);
       setTeachers(teachers.filter((teacher) => teacher._id !== id));
     } catch (error) {
       console.error("Failed to delete teacher:", error);
@@ -92,13 +88,10 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
           .filter(Boolean);
         delete dataToSave.subject;
       }
-      await apiRequest.put(
-        `/api/admin/update-teacher/${selectedTeacher._id}`,
-        dataToSave,
-      );
+      await apiRequest.put(`/api/teachers/${selectedTeacher.id}`, dataToSave);
       setTeachers(
         teachers.map((teacher) =>
-          teacher._id === selectedTeacher._id
+          teacher._id === selectedTeacher.id
             ? { ...teacher, ...dataToSave }
             : teacher,
         ),
@@ -193,7 +186,7 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
     },
     {
       field: "subject",
-      headerName: "Subject",
+      headerName: "Subjects",
       minWidth: isMobile ? 80 : 120,
       flex: isMobile ? 0.8 : 1.0,
       hide: false,
@@ -247,8 +240,9 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
           >
             <VisibilityIcon fontSize="medium" />
           </IconButton>
+
           <IconButton
-            onClick={() => deleteTeacher(params.row._id)}
+            onClick={() => deleteTeacher(params.row.id)}
             size="small"
             sx={{
               color:
@@ -279,7 +273,7 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
       email: teacher.email,
       phone: teacher.phone,
       gender: capusername(teacher.gender),
-      subject: capusername(teacher.subjects?.[0] || ""),
+      subject: capusername(teacher.subjects?.join(", ") || ""),
       qualification: teacher.qualification,
       experience: teacher.experience,
       status: capusername(teacher.status),
@@ -357,7 +351,6 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
           }}
         />
       </Box>
-
       <div style={{ marginTop: "10px" }}>
         <Button
           disabled={page === 1}
@@ -380,7 +373,6 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
           Next
         </Button>
       </div>
-
       {/* Teacher Profile Modal */}
       <Dialog
         open={profileOpen}
@@ -565,27 +557,20 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
-                  <FormControl
+                  <TextField
                     fullWidth
+                    label="Status"
+                    value={
+                      editMode
+                        ? editedTeacher.status || ""
+                        : selectedTeacher.status || ""
+                    }
+                    onChange={(e) =>
+                      handleInputChange("status", e.target.value)
+                    }
+                    InputProps={{ readOnly: !editMode }}
                     variant={editMode ? "outlined" : "filled"}
-                  >
-                    <InputLabel>Status</InputLabel>
-                    <Select
-                      value={
-                        editMode
-                          ? editedTeacher.status || ""
-                          : selectedTeacher.status || ""
-                      }
-                      onChange={(e) =>
-                        handleInputChange("status", e.target.value)
-                      }
-                      readOnly={!editMode}
-                      inputProps={{ readOnly: !editMode }}
-                    >
-                      <MenuItem value="active">Active</MenuItem>
-                      <MenuItem value="inactive">Inactive</MenuItem>
-                    </Select>
-                  </FormControl>
+                  />
                 </Grid>
 
                 <Grid item xs={12}>

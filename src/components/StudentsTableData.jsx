@@ -28,9 +28,11 @@ import {
 import { DataGrid } from "@mui/x-data-grid";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import DeleteIcon from "@mui/icons-material/Delete";
+import { tokens } from "../theme";
 
 function StudentsTable({ search, classFilter, isexport, refresh }) {
   const theme = useTheme();
+  const colors = tokens(theme.palette.mode);
   const { user } = useContext(AuthContext);
   const [students, setStudents] = useState([]);
   const [page, setPage] = useState(1);
@@ -153,7 +155,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       "EMERGENCY CONTACT": student.emergencyContact || "",
       USERNAME: student.username || "",
       LIN: student.lin || "",
-      PASSWORD: "defaultpassword123", // Default password for bulk import
+      PASSWORD: "RESERVED", // Default password for bulk import
     }));
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     const workbook = XLSX.utils.book_new();
@@ -179,14 +181,14 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       headerName: "ID",
       minWidth: isMobile ? 80 : 100,
       flex: isMobile ? 0.8 : 1,
-      hide: isMobile, // Hide admission on mobile
+      hide: true, // Hide admission on mobile
     },
     {
       field: "admissionNumber",
       headerName: "Admission",
       minWidth: isMobile ? 80 : 100,
       flex: isMobile ? 0.8 : 1,
-      hide: isMobile, // Hide admission on mobile
+      hide: isMobile, // Hide admission number on mobile
     },
     {
       field: "name",
@@ -207,7 +209,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       headerName: "Stream",
       minWidth: isMobile ? 60 : 80,
       flex: isMobile ? 0.6 : 0.8,
-      hide: true, // Always hide stream
+      hide: isMobile, // Always hide stream
     },
     {
       field: "gender",
@@ -270,7 +272,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       headerName: "Emergency Contact",
       minWidth: isMobile ? 100 : 150,
       flex: isMobile ? 2 : 2,
-      hide: true,
+      hide: isMobile,
     },
     {
       field: "username",
@@ -540,20 +542,27 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
-                  <TextField
+                  <FormControl
                     fullWidth
-                    label="Gender"
-                    value={
-                      editMode
-                        ? editedStudent.gender || ""
-                        : selectedStudent.gender || ""
-                    }
-                    onChange={(e) =>
-                      handleInputChange("gender", e.target.value)
-                    }
-                    InputProps={{ readOnly: !editMode }}
                     variant={editMode ? "outlined" : "filled"}
-                  />
+                  >
+                    <InputLabel>Gender</InputLabel>
+                    <Select
+                      value={
+                        editMode
+                          ? editedStudent.gender || ""
+                          : selectedStudent.gender || ""
+                      }
+                      onChange={(e) =>
+                        handleInputChange("gender", e.target.value)
+                      }
+                      readOnly={!editMode}
+                      inputProps={{ readOnly: !editMode }}
+                    >
+                      <MenuItem value="Male">Male</MenuItem>
+                      <MenuItem value="Female">Female</MenuItem>
+                    </Select>
+                  </FormControl>
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
@@ -617,20 +626,35 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
-                  <TextField
+                  <FormControl
                     fullWidth
-                    label="Stream"
-                    value={
-                      editMode
-                        ? editedStudent.stream || ""
-                        : selectedStudent.stream || ""
-                    }
-                    onChange={(e) =>
-                      handleInputChange("stream", e.target.value)
-                    }
-                    InputProps={{ readOnly: !editMode }}
                     variant={editMode ? "outlined" : "filled"}
-                  />
+                  >
+                    <InputLabel>Stream</InputLabel>
+                    <Select
+                      value={
+                        editMode
+                          ? editedStudent.stream || ""
+                          : selectedStudent.stream || ""
+                      }
+                      onChange={(e) =>
+                        handleInputChange("stream", e.target.value)
+                      }
+                      readOnly={!editMode}
+                      inputProps={{ readOnly: !editMode }}
+                    >
+                      <MenuItem value="SCI">SCI</MenuItem>
+                      <MenuItem value="ARTS">ARTS</MenuItem>
+                      <MenuItem value="N">N</MenuItem>
+                      <MenuItem value="S">S</MenuItem>
+                      <MenuItem value="E">E</MenuItem>
+                      <MenuItem value="W">W</MenuItem>
+                      <MenuItem value="NE">NE</MenuItem>
+                      <MenuItem value="NW">NW</MenuItem>
+                      <MenuItem value="S">S</MenuItem>
+                      <MenuItem value="SW">SW</MenuItem>
+                    </Select>
+                  </FormControl>
                 </Grid>
 
                 {/* Contact Information */}
@@ -649,21 +673,6 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                   </Typography>
                   <Divider sx={{ mb: 2 }} />
                 </Grid>
-
-                {/* <Grid item xs={12} sm={6}>
-                  <TextField
-                    fullWidth
-                    label="Phone Number"
-                    value={
-                      editMode
-                        ? editedStudent.phone || ""
-                        : selectedStudent.phone || ""
-                    }
-                    onChange={(e) => handleInputChange("phone", e.target.value)}
-                    InputProps={{ readOnly: !editMode }}
-                    variant={editMode ? "outlined" : "filled"}
-                  />
-                </Grid> */}
 
                 <Grid item xs={12} sm={6}>
                   <TextField
@@ -730,20 +739,34 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
-                  <TextField
+                  <FormControl
                     fullWidth
-                    label="Subject Combination"
-                    value={
-                      editMode
-                        ? editedStudent.combination || ""
-                        : selectedStudent.combination || ""
-                    }
-                    onChange={(e) =>
-                      handleInputChange("combination", e.target.value)
-                    }
-                    InputProps={{ readOnly: !editMode }}
                     variant={editMode ? "outlined" : "filled"}
-                  />
+                  >
+                    <InputLabel>Subject Combination</InputLabel>
+                    <Select
+                      value={
+                        editMode
+                          ? editedStudent.combination || ""
+                          : selectedStudent.combination || ""
+                      }
+                      onChange={(e) =>
+                        handleInputChange("combination", e.target.value)
+                      }
+                      readOnly={!editMode}
+                      inputProps={{ readOnly: !editMode }}
+                    >
+                      <MenuItem value="N/A">N/A</MenuItem>
+                      <MenuItem value="PCM">PCM</MenuItem>
+                      <MenuItem value="PCB">PCB</MenuItem>
+                      <MenuItem value="BCM">BCM</MenuItem>
+                      <MenuItem value="HELL">HELL</MenuItem>
+                      <MenuItem value="MEE">MEE</MenuItem>
+                      <MenuItem value="MEA">MEA</MenuItem>
+                      <MenuItem value="MAT">MAT</MenuItem>
+                      <MenuItem value="BCFN">BCFN</MenuItem>
+                    </Select>
+                  </FormControl>
                 </Grid>
 
                 <Grid item xs={12} sm={6}>
@@ -856,8 +879,16 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
           {!editMode ? (
             <>
               <Button
+                sx={{
+                  borderBottom: "2px solid",
+                  borderColor: colors.greenAccent[500],
+                  color: colors.greenAccent[500],
+                  "&:hover": {
+                    backgroundColor: colors.greenAccent[500],
+                    color: colors.primary[500],
+                  },
+                }}
                 onClick={handleCloseProfile}
-                variant="outlined"
                 color="secondary"
               >
                 Close

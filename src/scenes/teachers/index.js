@@ -1,3 +1,4 @@
+import * as React from "react";
 import {
   Box,
   Typography,
@@ -6,11 +7,16 @@ import {
   useTheme,
   InputBase,
   IconButton,
+  useMediaQuery,
 } from "@mui/material";
+import * as XLSX from "xlsx";
+
 import { useState, useContext } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import { apiRequest } from "../../api";
 import { tokens } from "../../theme";
+import Stack from "@mui/material/Stack";
+
 import SearchIcon from "@mui/icons-material/Search";
 import TeachersTable from "../../components/TeachersTable";
 import Dialog from "@mui/material/Dialog";
@@ -22,9 +28,11 @@ import OutlinedInput from "@mui/material/OutlinedInput";
 import MenuItem from "@mui/material/MenuItem";
 import FormControl from "@mui/material/FormControl";
 import Select from "@mui/material/Select";
-import SaveIcon from "@mui/icons-material/Save";
+// import SaveIcon from "@mui/icons-material/Save";
+import AddIcon from "@mui/icons-material/Add";
+import ExportIcon from "@mui/icons-material/Download";
 import Alert from "@mui/material/Alert";
-import { ImportExport } from "@mui/icons-material";
+import UploadIcon from "@mui/icons-material/Upload";
 
 const Teachers = () => {
   const theme = useTheme();
@@ -45,11 +53,15 @@ const Teachers = () => {
     address: "",
     status: "active",
   });
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+
   const [openSuccess, setOpenSuccess] = useState(false);
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [isexport, setIsexport] = useState(false);
   const [refresh, setRefresh] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [files, setFiles] = useState([]);
 
   const handleChange = (event) => {
     setTeacherData({ ...teacherData, [event.target.name]: event.target.value });
@@ -57,6 +69,7 @@ const Teachers = () => {
 
   const handleClickOpen = () => {
     setOpen(true);
+    setIsUploading(true);
   };
 
   const handleClose = (event, reason) => {
@@ -64,6 +77,7 @@ const Teachers = () => {
       setOpen(false);
       setError("");
       clearForm();
+      setIsUploading(false);
     }
   };
 
@@ -92,10 +106,7 @@ const Teachers = () => {
           .map((s) => s.trim())
           .filter(Boolean),
       };
-      const response = await apiRequest.post(
-        "/api/admin/signup-teacher",
-        dataToSend,
-      );
+      const response = await apiRequest.post("/api/teachers/add", dataToSend);
 
       const msg = response.data.message;
       setOpenSuccess(msg || "Teacher added successfully!");
@@ -108,12 +119,148 @@ const Teachers = () => {
     }
   };
 
+  const uploadMultipleFiles = async (selectedFiles) => {
+    if (selectedFiles.length === 0) return;
+
+    setIsUploading(true);
+    let totalSuccess = 0;
+    let totalFailed = 0;
+    let allErrors = [];
+
+    for (const file of selectedFiles) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("school_name", user?.school_name);
+
+      try {
+        const response = await apiRequest.post(
+          "/api/bulk/teachers/import",
+          formData,
+          {
+            headers: {
+              "Content-Type": "multipart/form-data",
+            },
+          },
+        );
+
+        if (response.data.results) {
+          totalSuccess += response.data.results.success;
+          totalFailed += response.data.results.failed;
+          if (
+            response.data.results.errors &&
+            response.data.results.errors.length > 0
+          ) {
+            allErrors.push(...response.data.results.errors);
+          }
+        } else {
+          totalSuccess += 1; // For backward compatibility
+        }
+      } catch (error) {
+        totalFailed++;
+        const errorMessage =
+          error.response?.data?.message || `Failed to upload ${file.name}`;
+        allErrors.push(errorMessage);
+        console.error(`Failed to upload ${file.name}:`, error);
+      }
+    }
+
+    setRefresh((prev) => !prev);
+    setFiles([]);
+    setIsUploading(false);
+
+    if (totalFailed === 0) {
+      setOpenSuccess(`${totalSuccess} teacher(s) imported successfully!`);
+    } else if (totalSuccess === 0) {
+      setError(`Bulk import failed: ${allErrors.join(", ")}`);
+    } else {
+      setOpenSuccess(
+        `${totalSuccess} teacher(s) imported, ${totalFailed} failed. ${allErrors.length > 0 ? "Check console for details." : ""}`,
+      );
+    }
+  };
+
+  const handleFileUpload = (e) => {
+    const selectedFiles = Array.from(e.target.files);
+    setFiles(selectedFiles);
+    if (selectedFiles.length > 0) {
+      uploadMultipleFiles(selectedFiles);
+    }
+  };
+
+  // Template
+  const downloadTemplate = () => {
+    // Create a sample template with all required fields
+    const templateData = [
+      {
+        NAME: "John Doe",
+        GENDER: "male",
+        PHONE: "+256700000000",
+        EMAIL: "john.doe@school.com",
+        ADDRESS: "123 Main Street, Kampala",
+        SUBJECTS: "Mathematics",
+        QUALIFICATION: "Professional",
+        EXPERIENCE: "5 years",
+        STATUS: "Active",
+        PASSWORD: "12345",
+      },
+      {
+        NAME: "Kara",
+        GENDER: "female",
+        PHONE: "+256700353185",
+        EMAIL: "kara@gmail.com",
+        ADDRESS: "123 Main, Kampala",
+        SUBJECTS: "Mathematics",
+        QUALIFICATION: "Professional",
+        EXPERIENCE: "10 years",
+        STATUS: "Active",
+        PASSWORD: "12345",
+      },
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(templateData);
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Teacher_Template");
+
+    XLSX.writeFile(workbook, "teaher_import_template.xlsx");
+  };
+
+  React.useEffect(() => {
+    if (openSuccess) {
+      const timer = setTimeout(() => {
+        setOpenSuccess(false);
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+    if (error) {
+      const timer = setTimeout(() => {
+        setError("");
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [openSuccess, error]);
+
   return (
     <Box m="20px">
-      <Box mb={3}>
+      <Box mb={2.5}>
+        {error && (
+          <Box>
+            <Alert severity="info" sx={{ color: colors.blueAccent[300] }}>
+              {error}
+            </Alert>
+          </Box>
+        )}
+        {openSuccess && (
+          <Box sx={{ color: colors.blueAccent[300] }}>
+            <Alert severity="success" sx={{ color: colors.blueAccent[300] }}>
+              {openSuccess}
+            </Alert>
+          </Box>
+        )}
         <Box display="flex" justifyContent="space-between" alignItems="center">
           <Box>
             <Typography variant="h3" fontWeight="bold" mb={1}>
+              {files && null}
               Teachers
             </Typography>
             <Typography variant="h6" color="text.secondary">
@@ -122,75 +269,163 @@ const Teachers = () => {
           </Box>
         </Box>
       </Box>
+      {/* here */}
 
-      <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", mb: 2 }}>
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        spacing={1}
+        mt="10px"
+        mb="5px"
+        alignItems={{ xs: "stretch", md: "center" }}
+        sx={{
+          width: "100%",
+          display: "flex",
+          flexDirection: [isMobile ? "column" : "row"],
+        }}
+      >
+        <Stack
+          spacing={2}
+          direction={{ xs: "column", sm: "row" }}
+          sx={{ flex: 1, width: { xs: "100%", md: "auto" } }}
+        >
+          <Button
+            sx={{
+              color: colors.primary[500],
+              width: { xs: "100%", sm: "auto" },
+              minWidth: { xs: "100%", sm: "50px" },
+            }}
+            onClick={handleClickOpen}
+            variant="contained"
+            startIcon={<AddIcon />}
+            color={theme.palette.mode === "dark" ? "secondary" : "primary"}
+          >
+            Add
+          </Button>
+
+          <Button
+            sx={{
+              color: colors.blueAccent[300],
+              width: { xs: "100%", sm: "auto" },
+              minWidth: { xs: "100%", sm: "50px" },
+            }}
+            onClick={downloadTemplate}
+            variant="outlined"
+            color={theme.palette.mode === "dark" ? "primary" : "secondary"}
+          >
+            Download Template
+          </Button>
+
+          {/* Single upload button for multiple files */}
+          <Box
+            sx={{
+              color: colors.blueAccent[300],
+              width: { xs: "100%", sm: "auto" },
+            }}
+          >
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              multiple
+              onChange={handleFileUpload}
+              style={{ display: "none" }}
+              id="upload-files-input"
+            />
+            <Button
+              component="label"
+              htmlFor="upload-files-input"
+              disabled={isUploading}
+              sx={{
+                color: colors.primary[500],
+                width: { xs: "100%", sm: "auto" },
+                minWidth: { xs: "100%", sm: "50px" },
+              }}
+              variant="contained"
+              startIcon={<UploadIcon />}
+              color={theme.palette.mode === "dark" ? "secondary" : "primary"}
+            >
+              {isUploading ? "Importing..." : "Bulk Import"}
+            </Button>
+          </Box>
+
+          <Button
+            variant="contained"
+            sx={{
+              color: colors.primary[500],
+              width: { xs: "100%", sm: "auto" },
+              minWidth: { xs: "100%", sm: "50px" },
+            }}
+            onClick={setIsexport.bind(null, true)}
+            startIcon={<ExportIcon />}
+            color={theme.palette.mode === "dark" ? "secondary" : "primary"}
+          >
+            Export
+          </Button>
+        </Stack>
+
         <Box
           display="flex"
-          backgroundColor={colors.primary[400]}
-          borderRadius="3px"
-          sx={{
-            color: colors.blueAccent[300],
-            width: { xs: "100%", sm: "200px" },
-          }}
+          flexDirection={{ xs: "column", sm: "row" }}
+          gap={2}
+          sx={{ width: { xs: "100%", md: "auto" } }}
         >
-          <InputBase
-            sx={{ color: colors.blueAccent[300], flex: 1, px: 2 }}
-            placeholder="Search student"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <IconButton type="button" sx={{ color: colors.blueAccent[300] }}>
-            <SearchIcon />
-          </IconButton>
+          {/* SearchIcon */}
+          <Box
+            display="flex"
+            backgroundColor={colors.primary[400]}
+            borderRadius="3px"
+            sx={{
+              color: colors.blueAccent[300],
+              width: { xs: "100%", sm: "200px" },
+            }}
+          >
+            <InputBase
+              sx={{
+                color: colors.blueAccent[300],
+                flex: 1,
+                px: 2,
+              }}
+              placeholder="Search by name"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <IconButton type="button" sx={{ color: colors.blueAccent[300] }}>
+              <SearchIcon />
+            </IconButton>
+          </Box>
+
+          {/* All Students */}
+          <Box
+            sx={{
+              color: colors.blueAccent[300],
+              width: { xs: "100%", sm: "150px" },
+            }}
+          >
+            <FormControl fullWidth>
+              <InputLabel id="classLevel-label">Class</InputLabel>
+              <Select
+                labelId="label"
+                value={classFilter}
+                label="Class"
+                onChange={(e) => setClassFilter(e.target.value)}
+              >
+                <MenuItem value="">
+                  <em>All Students</em>
+                </MenuItem>
+                <MenuItem value="S1">S1</MenuItem>
+                <MenuItem value="S2">S2</MenuItem>
+                <MenuItem value="S3">S3</MenuItem>
+                <MenuItem value="S4">S4</MenuItem>
+                <MenuItem value="S5">S5</MenuItem>
+                <MenuItem value="S6">S6</MenuItem>
+              </Select>
+            </FormControl>
+          </Box>
         </Box>
+      </Stack>
 
-        <Box
-          sx={{
-            color: colors.blueAccent[300],
-            width: { xs: "100%", sm: "150px" },
-          }}
-        >
-          <FormControl fullWidth>
-            <InputLabel id="classLevel-label">Class</InputLabel>
-            <Select
-              labelId="label"
-              value={classFilter}
-              label="Class"
-              onChange={(e) => setClassFilter(e.target.value)}
-            >
-              <MenuItem value="">
-                <em>All Students</em>
-              </MenuItem>
-              <MenuItem value="S1">S1</MenuItem>
-              <MenuItem value="S2">S2</MenuItem>
-              <MenuItem value="S3">S3</MenuItem>
-              <MenuItem value="S4">S4</MenuItem>
-              <MenuItem value="S5">S5</MenuItem>
-              <MenuItem value="S6">S6</MenuItem>
-            </Select>
-          </FormControl>
-        </Box>
+      {/* end */}
 
-        <Button
-          variant="contained"
-          sx={{ backgroundColor: colors.blueAccent[400] }}
-          onClick={setIsexport.bind(null, true)}
-          startIcon={<ImportExport />}
-        >
-          Export Teachers
-        </Button>
-
-        <Button
-          variant="contained"
-          sx={{ backgroundColor: colors.blueAccent[400] }}
-          onClick={handleClickOpen}
-          startIcon={<SaveIcon />}
-        >
-          Add Teacher
-        </Button>
-      </Box>
-
-      <Box mt={3}>
+      <Box mt={0}>
         <TeachersTable
           search={search}
           classFilter={classFilter}

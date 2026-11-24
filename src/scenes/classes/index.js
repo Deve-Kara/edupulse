@@ -5,16 +5,19 @@ import {
   useTheme,
   Grid,
   Card,
+  Button,
   CardContent,
+  Dialog,
   Avatar,
 } from "@mui/material";
 import { tokens } from "../../theme";
 import useClasses from "../../hooks/useClasses";
+import { useState } from "react";
 
 const Classes = () => {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
-
+  const [isFormOpen, setIsFormOpen] = useState(false);
   const { classesData, loading, error } = useClasses();
 
   return (
@@ -51,34 +54,59 @@ const Classes = () => {
         </Box>
       )}
 
+      <Box mb={1} mt={2.5}>
+        <Button variant="outlined" onClick={() => setIsFormOpen(true)}>
+          <Typography variant="h5">Add Class</Typography>
+        </Button>
+      </Box>
+
+      <Dialog open={isFormOpen}>
+        <Typography>Form</Typography>
+        <Button onClick={() => setIsFormOpen(false)}>Cancel</Button>
+      </Dialog>
+
       {/* Classes Grid */}
       <Grid container spacing={3}>
         {classesData.map((cls) => (
           <Grid item xs={12} sm={6} md={4} key={cls.name}>
             <Card
               sx={{
-                backgroundColor: colors.primary[400],
+                backgroundColor: colors.greenAccent[600],
                 "&:hover": {
-                  backgroundColor: colors.primary[300],
+                  backgroundColor: colors.grey[600],
                 },
               }}
             >
               <CardContent sx={{ textAlign: "center" }}>
                 <Avatar
                   sx={{
-                    width: 60,
-                    height: 60,
+                    width: 70,
+                    height: 70,
                     mx: "auto",
-                    mb: 2,
-                    backgroundColor: colors.blueAccent[500],
+                    mb: 1,
+                    backgroundColor: colors.blueAccent[300],
                   }}
                 >
                   {cls.name.charAt(0)}
                 </Avatar>
-                <Typography variant="h5" fontWeight="bold" mb={1}>
+                <Typography
+                  color={colors.grey[500]}
+                  variant="h5"
+                  fontWeight="bold"
+                  mb={1}
+                  sx={{
+                    color: colors.blueAccent[100],
+                  }}
+                >
                   Class {cls.name}
                 </Typography>
-                <Typography variant="h6" color="textSecondary">
+                <Typography
+                  variant="h6"
+                  color="textSecondary"
+                  sx={{
+                    color: colors.blueAccent[100],
+                  }}
+                >
                   {cls.studentCount} Students
                 </Typography>
               </CardContent>

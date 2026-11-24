@@ -27,7 +27,18 @@ import FormControl from "@mui/material/FormControl";
 import Select from "@mui/material/Select";
 import SaveIcon from "@mui/icons-material/Save";
 import { apiRequest } from "../../api";
-import StudentsTable from "../../components/Data";
+import StudentsTable from "../../components/StudentsTableData";
+import AddIcon from "@mui/icons-material/Add";
+import DownloadIcon from "@mui/icons-material/Download";
+import UploadIcon from "@mui/icons-material/Upload";
+
+import Snackbar from "@mui/material/Snackbar";
+import Fade from "@mui/material/Fade";
+import Slide from "@mui/material/Slide";
+
+function SlideTransition(props) {
+  return <Slide {...props} direction="up" />;
+}
 
 const Students = () => {
   const theme = useTheme();
@@ -119,6 +130,11 @@ const Students = () => {
 
   const downloadTemplate = () => {
     // Create a sample template with all required fields
+    setSnapy({
+      open: true,
+      msg: "Template Download Started!",
+      Transition: SlideTransition,
+    });
     const templateData = [
       {
         "ADMISSION NO": "ADM001",
@@ -232,7 +248,7 @@ const Students = () => {
     }
   };
 
-  // close success on windo click
+  // close success on window click
   React.useEffect(() => {
     if (openSuccess) {
       const timer = setTimeout(() => {
@@ -248,8 +264,29 @@ const Students = () => {
     }
   }, [openSuccess, error]);
 
+  const [snapy, setSnapy] = React.useState({
+    open: false,
+    msg: "...",
+    Transition: Fade,
+  });
+
+  const handleCloseTransition = () => {
+    setSnapy({
+      ...snapy,
+      open: false,
+    });
+  };
+
   return (
     <Box m="20px">
+      <Snackbar
+        open={snapy.open}
+        onClose={handleCloseTransition}
+        slots={{ transition: snapy.Transition }}
+        message={snapy.msg}
+        key={snapy.Transition.name}
+        autoHideDuration={1500}
+      />
       {/* error */}
       {error && (
         <Box>
@@ -265,6 +302,7 @@ const Students = () => {
           </Alert>
         </Box>
       )}
+
       <Box
         display="flex"
         flexDirection={{ xs: "column", md: "row" }}
@@ -282,6 +320,7 @@ const Students = () => {
             Manage your Students.
           </Typography>
         </Box>
+
         <Box
           sx={{
             color: colors.blueAccent[300],
@@ -299,11 +338,14 @@ const Students = () => {
           <Typography variant="caption" color="text.secondary">
             Required fields: Admission No, Name, Email, Username
           </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Do not include streams or classes that are not listed for your
+            school. You can first add them on list before using for bulk import
+            entry.
+          </Typography>
         </Box>
       </Box>
-
       {/* dialog */}
-
       <Dialog
         disableEscapeKeyDown
         open={open}
@@ -332,6 +374,7 @@ const Students = () => {
             }}
           >
             <FormControl sx={{ color: colors.blueAccent[300] }}>
+              {/* Name field */}
               <TextField
                 name="name"
                 label="Name"
@@ -365,7 +408,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -405,7 +448,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -415,7 +458,7 @@ const Students = () => {
               <InputLabel
                 id="gender-id"
                 sx={{
-                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                  color: colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                 }}
               >
                 Gender
@@ -429,28 +472,40 @@ const Students = () => {
                   <OutlinedInput
                     label="Gender"
                     sx={{
-                      backgroundColor:
-                        colors.primary[
-                          theme.palette.mode === "dark" ? 900 : 100
-                        ],
                       color:
-                        colors.grey[theme.palette.mode === "dark" ? 100 : 900],
-                      "& fieldset": {
-                        borderColor:
+                        colors.grey[theme.palette.mode === "dark" ? 100 : 500],
+                      "& .MuiOutlinedInput-root": {
+                        backgroundColor:
                           colors.primary[
-                            theme.palette.mode === "dark" ? 600 : 300
+                            theme.palette.mode === "dark" ? 900 : 100
                           ],
-                      },
-                      "&:hover fieldset": {
-                        borderColor:
-                          colors.greenAccent[
-                            theme.palette.mode === "dark" ? 500 : 600
+                        color:
+                          colors.grey[
+                            theme.palette.mode === "dark" ? 100 : 900
                           ],
+                        "& fieldset": {
+                          borderColor:
+                            colors.primary[
+                              theme.palette.mode === "dark" ? 600 : 300
+                            ],
+                        },
+                        "&:hover fieldset": {
+                          borderColor:
+                            colors.greenAccent[
+                              theme.palette.mode === "dark" ? 500 : 600
+                            ],
+                        },
+                        "&.Mui-focused fieldset": {
+                          borderColor:
+                            colors.greenAccent[
+                              theme.palette.mode === "dark" ? 400 : 500
+                            ],
+                        },
                       },
-                      "&.Mui-focused fieldset": {
-                        borderColor:
-                          colors.greenAccent[
-                            theme.palette.mode === "dark" ? 400 : 500
+                      "& .MuiInputLabel-root": {
+                        color:
+                          colors.grey[
+                            theme.palette.mode === "dark" ? 100 : 500
                           ],
                       },
                     }}
@@ -496,7 +551,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -537,7 +592,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -547,7 +602,7 @@ const Students = () => {
               <InputLabel
                 id="classLevel-id"
                 sx={{
-                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 500],
                 }}
               >
                 Class Level
@@ -561,29 +616,33 @@ const Students = () => {
                   <OutlinedInput
                     label="Class Level"
                     sx={{
-                      backgroundColor:
-                        colors.primary[
-                          theme.palette.mode === "dark" ? 900 : 100
-                        ],
-                      color:
-                        colors.grey[theme.palette.mode === "dark" ? 100 : 900],
-                      "& fieldset": {
-                        borderColor:
+                      "& .MuiOutlinedInput-root": {
+                        backgroundColor:
                           colors.primary[
-                            theme.palette.mode === "dark" ? 600 : 300
+                            theme.palette.mode === "dark" ? 900 : 100
                           ],
-                      },
-                      "&:hover fieldset": {
-                        borderColor:
-                          colors.greenAccent[
-                            theme.palette.mode === "dark" ? 500 : 600
+                        color:
+                          colors.grey[
+                            theme.palette.mode === "dark" ? 100 : 900
                           ],
-                      },
-                      "&.Mui-focused fieldset": {
-                        borderColor:
-                          colors.greenAccent[
-                            theme.palette.mode === "dark" ? 400 : 500
-                          ],
+                        "& fieldset": {
+                          borderColor:
+                            colors.primary[
+                              theme.palette.mode === "dark" ? 600 : 300
+                            ],
+                        },
+                        "&:hover fieldset": {
+                          borderColor:
+                            colors.greenAccent[
+                              theme.palette.mode === "dark" ? 500 : 600
+                            ],
+                        },
+                        "&.Mui-focused fieldset": {
+                          borderColor:
+                            colors.greenAccent[
+                              theme.palette.mode === "dark" ? 400 : 500
+                            ],
+                        },
                       },
                     }}
                   />
@@ -632,7 +691,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -642,7 +701,7 @@ const Students = () => {
               <InputLabel
                 id="stream-id"
                 sx={{
-                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                  color: colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                 }}
               >
                 Stream
@@ -656,12 +715,8 @@ const Students = () => {
                   <OutlinedInput
                     label="Stream"
                     sx={{
-                      backgroundColor:
-                        colors.primary[
-                          theme.palette.mode === "dark" ? 900 : 100
-                        ],
                       color:
-                        colors.grey[theme.palette.mode === "dark" ? 100 : 900],
+                        colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                       "& fieldset": {
                         borderColor:
                           colors.primary[
@@ -701,7 +756,7 @@ const Students = () => {
               <InputLabel
                 id="combination-id"
                 sx={{
-                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                  color: colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                 }}
               >
                 Combination
@@ -715,12 +770,8 @@ const Students = () => {
                   <OutlinedInput
                     label="Combination"
                     sx={{
-                      backgroundColor:
-                        colors.primary[
-                          theme.palette.mode === "dark" ? 900 : 100
-                        ],
                       color:
-                        colors.grey[theme.palette.mode === "dark" ? 100 : 900],
+                        colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                       "& fieldset": {
                         borderColor:
                           colors.primary[
@@ -789,7 +840,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -829,7 +880,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -839,7 +890,7 @@ const Students = () => {
               <InputLabel
                 id="healthStatus-id"
                 sx={{
-                  color: colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                  color: colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                 }}
               >
                 Health Status
@@ -853,12 +904,8 @@ const Students = () => {
                   <OutlinedInput
                     label="Health Status"
                     sx={{
-                      backgroundColor:
-                        colors.primary[
-                          theme.palette.mode === "dark" ? 900 : 100
-                        ],
                       color:
-                        colors.grey[theme.palette.mode === "dark" ? 100 : 900],
+                        colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                       "& fieldset": {
                         borderColor:
                           colors.primary[
@@ -921,7 +968,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -961,7 +1008,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -1001,7 +1048,7 @@ const Students = () => {
                   },
                   "& .MuiInputLabel-root": {
                     color:
-                      colors.grey[theme.palette.mode === "dark" ? 300 : 700],
+                      colors.grey[theme.palette.mode === "dark" ? 100 : 500],
                   },
                 }}
                 onFocus={() => setError("")}
@@ -1012,8 +1059,9 @@ const Students = () => {
         <DialogActions>
           <Button
             sx={{
-              color: colors.greenAccent[500],
+              borderBottom: "2px solid",
               borderColor: colors.greenAccent[500],
+              color: colors.greenAccent[500],
               "&:hover": {
                 backgroundColor: colors.greenAccent[500],
                 color: colors.primary[500],
@@ -1030,6 +1078,7 @@ const Students = () => {
             loadingPosition="end"
             startIcon={<SaveIcon />}
             sx={{
+              borderBottom: "2px solid",
               color: colors.greenAccent[500],
               borderColor: colors.greenAccent[500],
               "&:hover": {
@@ -1043,11 +1092,10 @@ const Students = () => {
         </DialogActions>
       </Dialog>
       {/* end */}
-
       <Stack
         direction={{ xs: "column", md: "row" }}
-        spacing={2}
-        mb="16px"
+        spacing={1}
+        mb="5px"
         alignItems={{ xs: "stretch", md: "center" }}
         sx={{ width: "100%" }}
       >
@@ -1060,20 +1108,21 @@ const Students = () => {
             sx={{
               color: colors.primary[500],
               width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "120px" },
+              minWidth: { xs: "100%", sm: "50px" },
             }}
             onClick={handleClickOpen}
             variant="contained"
+            startIcon={<AddIcon />}
             color={theme.palette.mode === "dark" ? "secondary" : "primary"}
           >
-            Add Student
+            Add
           </Button>
 
           <Button
             sx={{
               color: colors.blueAccent[300],
               width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "120px" },
+              minWidth: { xs: "100%", sm: "50px" },
             }}
             onClick={downloadTemplate}
             variant="outlined"
@@ -1104,12 +1153,13 @@ const Students = () => {
               sx={{
                 color: colors.primary[500],
                 width: { xs: "100%", sm: "auto" },
-                minWidth: { xs: "100%", sm: "120px" },
+                minWidth: { xs: "100%", sm: "50px" },
               }}
               variant="contained"
+              startIcon={<UploadIcon />}
               color={theme.palette.mode === "dark" ? "secondary" : "primary"}
             >
-              {isUploading ? "Uploading..." : "Upload Multiple Files"}
+              {isUploading ? "Importing..." : "Bulk Import"}
             </Button>
           </Box>
 
@@ -1117,10 +1167,11 @@ const Students = () => {
             sx={{
               color: colors.primary[500],
               width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "120px" },
+              minWidth: { xs: "100%", sm: "50px" },
             }}
             onClick={() => setIsexport(!isexport)}
             variant="contained"
+            startIcon={<DownloadIcon />}
             color={theme.palette.mode === "dark" ? "secondary" : "primary"}
           >
             Export
@@ -1133,6 +1184,7 @@ const Students = () => {
           gap={2}
           sx={{ width: { xs: "100%", md: "auto" } }}
         >
+          {/* SearchIcon */}
           <Box
             display="flex"
             backgroundColor={colors.primary[400]}
@@ -1144,7 +1196,7 @@ const Students = () => {
           >
             <InputBase
               sx={{ color: colors.blueAccent[300], flex: 1, px: 2 }}
-              placeholder="Search student"
+              placeholder="Search by name"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -1152,6 +1204,8 @@ const Students = () => {
               <SearchIcon />
             </IconButton>
           </Box>
+
+          {/* All Students */}
           <Box
             sx={{
               color: colors.blueAccent[300],
@@ -1180,6 +1234,7 @@ const Students = () => {
           </Box>
         </Box>
       </Stack>
+
       <StudentsTable
         search={search}
         classFilter={classFilter}
