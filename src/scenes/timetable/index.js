@@ -83,9 +83,9 @@ const Timetable = () => {
     try {
       setLoading(true);
       const response = await apiRequest.get(
-        `/api/timetable/${user?.school_name}?classLevel=${classFilter}&day=${dayFilter}`,
+        `/api/timetable?classLevel=${encodeURIComponent(classFilter)}&day=${encodeURIComponent(dayFilter)}`,
       );
-      setTimetables(response.data.timetables);
+      setTimetables(response.data.timetables || []);
     } catch (err) {
       setError("Failed to fetch timetables");
     } finally {
@@ -96,9 +96,9 @@ const Timetable = () => {
   const fetchTeachers = useCallback(async () => {
     try {
       const response = await apiRequest.get(
-        `/api/timetable/teachers/${user?.school_name}`,
+        "/api/timetable/teachers",
       );
-      setTeachers(response.data.teachers);
+      setTeachers(response.data.teachers || []);
     } catch (err) {
       console.error("Failed to fetch teachers:", err);
     }
@@ -186,7 +186,7 @@ const Timetable = () => {
       if (editingTimetable) {
         await apiRequest.put(
           `/api/timetable/${editingTimetable._id}`,
-          timetableData,
+          dataToSend,
         );
         setSuccess("Timetable updated successfully!");
       } else {

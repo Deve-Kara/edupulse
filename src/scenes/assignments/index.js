@@ -181,7 +181,7 @@ const Assignments = () => {
       } else {
         // Create
         await apiRequest.post(
-          `api/assignments/create-assignment/${user.school_id}`,
+          `/api/assignments/create-assignment/${user.school_id}`,
           payload,
         );
         setSuccess("Assignment created successfully!");

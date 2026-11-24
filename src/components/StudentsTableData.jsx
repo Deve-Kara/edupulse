@@ -51,10 +51,15 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
   const fetchStudents = useCallback(async () => {
     try {
       if (!user?.school_name) return;
+      const params = new URLSearchParams({
+        page: String(page),
+        search,
+        class: classFilter,
+      });
       const res = await apiRequest.get(
-        `http://localhost:5000/api/admin/students/${user?.school_name}?page=${page}&search=${search}&class=${classFilter}`,
+        `/api/admin/students/${encodeURIComponent(user.school_name)}?${params}`,
       );
-      setStudents(res.data.students);
+      setStudents(res.data.students || []);
     } catch (err) {
       setError(err.response?.data?.message || "Something went wrong");
     }
@@ -66,9 +71,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
 
   const deleteStudent = async (id) => {
     try {
-      await apiRequest.delete(
-        `http://localhost:5000/api/admin/delete-student/${id}`,
-      );
+      await apiRequest.delete(`/api/admin/delete-student/${id}`);
       setStudents(students.filter((student) => student._id !== id));
       fetchStudents(); // Refresh the list after deletion
     } catch (error) {
@@ -90,7 +93,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
   const handleSaveProfile = async () => {
     try {
       const response = await apiRequest.put(
-        `http://localhost:5000/api/admin/update-student/${selectedStudent.id}`,
+        `/api/admin/update-student/${selectedStudent.id}`,
         editedStudent,
       );
 

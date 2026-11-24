@@ -43,14 +43,14 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
     if (!user?.school_name) return;
     try {
       const response = await apiRequest.get(
-        `http://localhost:5000/api/teachers/${user.school_name}`,
+        `/api/teachers/${encodeURIComponent(user.school_name)}?search=${encodeURIComponent(search || "")}`,
       );
       setTeachers(response.data.teachers || []);
     } catch (error) {
       console.error("Failed to fetch teachers:", error);
       setTeachers([]);
     }
-  }, [user?.school_name]);
+  }, [user?.school_name, search]);
 
   useEffect(() => {
     fetchTeachers();
@@ -88,7 +88,10 @@ function TeachersTable({ search, classFilter, isexport, refresh }) {
           .filter(Boolean);
         delete dataToSave.subject;
       }
-      await apiRequest.put(`/api/teachers/${selectedTeacher.id}`, dataToSave);
+      await apiRequest.put(
+        `/api/teachers/update/${selectedTeacher.id}`,
+        dataToSave,
+      );
       setTeachers(
         teachers.map((teacher) =>
           teacher._id === selectedTeacher.id
