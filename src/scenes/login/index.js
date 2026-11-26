@@ -2,19 +2,20 @@ import { useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Checkbox,
   FormControlLabel,
   TextField,
   Typography,
-  useTheme,
+  Card,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
 } from "@mui/material";
-import { tokens } from "../../theme";
+import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import { apiRequest } from "../../api";
 
 // Email validation regex
@@ -33,9 +34,7 @@ const ErrorDialog = ({ open, title, message, onClose }) => (
   </Dialog>
 );
 
-export default function Login({ isMobile, onLogin }) {
-  const theme = useTheme();
-  const colors = tokens(theme.palette.mode);
+export default function Login({ onLogin }) {
   const navigate = useNavigate();
   const [formValues, setFormValues] = useState({
     username: "",
@@ -54,45 +53,24 @@ export default function Login({ isMobile, onLogin }) {
   });
 
   const textFieldSx = {
-    input: {
-      color: colors.greenAccent[500],
-      borderColor: colors.greenAccent[500],
-    },
     "& .MuiOutlinedInput-root": {
+      borderRadius: 2,
+      backgroundColor: "#ffffff",
       "& fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#cbd5e1",
       },
       "&:hover fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#94a3b8",
       },
       "&.Mui-focused fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#4f46e5",
       },
     },
-    "& .MuiInputBase-input::placeholder": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputBase-input": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputBase-root": {
-      color: colors.greenAccent[500],
-    },
     "& .MuiInputLabel-root": {
-      color: colors.greenAccent[500],
+      color: "#64748b",
     },
-    "& .MuiInputLabel-outlined": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputLabel-outlined.Mui-focused": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputLabel-outlined.MuiInputLabel-shrink": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputLabel-outlined.MuiInputLabel-shrink.Mui-focused": {
-      color: colors.greenAccent[500],
-      opacity: 1,
+    "& .MuiInputLabel-root.Mui-focused": {
+      color: "#4f46e5",
     },
   };
 
@@ -253,35 +231,35 @@ export default function Login({ isMobile, onLogin }) {
   };
 
   return (
-    <Box className="login-page">
-      {!isMobile && (
-        <Box className="login-visual" backgroundColor={colors.primary[400]}>
-          <Typography variant="h2" sx={{ color: colors.greenAccent[400] }}>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        bgcolor: "#f8fafc",
+        p: 2,
+      }}
+    >
+      <Card sx={{ maxWidth: 440, width: "100%", p: 4, borderRadius: 3 }}>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", mb: 2.5 }}>
+          <Avatar
+            variant="rounded"
+            sx={{ width: 48, height: 48, bgcolor: "#4f46e5", color: "#fff", mb: 1.25, borderRadius: 2 }}
+          >
+            <SchoolOutlinedIcon />
+          </Avatar>
+          <Typography sx={{ fontWeight: 800, color: "#0f172a", fontSize: 20 }}>
             Edupulse
           </Typography>
-          <Typography variant="h6" color="text.secondary" mt={1} mb={2}>
-            Smarter school operations in one dashboard.
-          </Typography>
-
-          <Box>
-            <img
-              src="edulogo.png"
-              alt="Login Illustration"
-              className="login-illustration"
-            />
-          </Box>
         </Box>
-      )}
-
-      <Box className="login-card">
         <Typography
-          variant="h3"
-          color={colors.greenAccent[500]}
-          fontWeight={700}
+          variant="h5"
+          sx={{ color: "#0f172a", fontWeight: 700 }}
         >
           Welcome Back
         </Typography>
-        <Typography variant="body1" color={colors.grey[500]} mt={1} mb={2}>
+        <Typography variant="body2" color="text.secondary" mt={1} mb={2.5}>
           Login to continue to Edupulse Admin.
         </Typography>
 
@@ -291,7 +269,11 @@ export default function Login({ isMobile, onLogin }) {
           </Alert>
         )}
 
-        <form className="login-form" onSubmit={handleSubmit}>
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{ display: "flex", flexDirection: "column", gap: 2 }}
+        >
           <TextField
             label="Username"
             name="username"
@@ -352,11 +334,6 @@ export default function Login({ isMobile, onLogin }) {
                 name="rememberMe"
                 checked={formValues.rememberMe}
                 onChange={handleChange}
-                sx={{
-                  "& .MuiSvgIcon-root": {
-                    color: colors.greenAccent[500],
-                  },
-                }}
               />
             }
             label="Remember me"
@@ -366,23 +343,18 @@ export default function Login({ isMobile, onLogin }) {
             variant="contained"
             type="submit"
             disabled={!isFormValid || isSubmitting}
-            size="large"
-            sx={{
-              "&.Mui-disabled": {
-                backgroundColor: colors.grey[800],
-                color: colors.grey[500],
-              },
-            }}
+            fullWidth
+            sx={{ minHeight: 44 }}
           >
             {isSubmitting ? "Signing In..." : "Log In"}
           </Button>
-        </form>
+        </Box>
 
         <Box mt={2} display="flex" justifyContent="center">
           <Button
             variant="text"
             onClick={() => navigate("/signup")}
-            sx={{ color: colors.greenAccent[500] }}
+            sx={{ color: "#4f46e5" }}
           >
             Don't have an account? Sign Up
           </Button>
@@ -394,7 +366,7 @@ export default function Login({ isMobile, onLogin }) {
           message={errorDialog.message}
           onClose={closeErrorDialog}
         />
-      </Box>
+      </Card>
     </Box>
   );
 }

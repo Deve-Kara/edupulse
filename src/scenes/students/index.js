@@ -6,8 +6,11 @@ import {
   InputBase,
   IconButton,
   Button,
-  Typography,
   useTheme,
+  Card,
+  Chip,
+  Avatar,
+  Typography,
 } from "@mui/material";
 import Stack from "@mui/material/Stack";
 import Alert from "@mui/material/Alert";
@@ -27,10 +30,13 @@ import FormControl from "@mui/material/FormControl";
 import Select from "@mui/material/Select";
 import SaveIcon from "@mui/icons-material/Save";
 import { apiRequest } from "../../api";
+import { useSchool } from "../../context/SchoolContext";
 import StudentsTable from "../../components/StudentsTableData";
 import AddIcon from "@mui/icons-material/Add";
 import DownloadIcon from "@mui/icons-material/Download";
 import UploadIcon from "@mui/icons-material/Upload";
+import Header from "../../components/Header";
+import { uploadImageFile } from "../../utils/imageUpload";
 
 import Snackbar from "@mui/material/Snackbar";
 import Fade from "@mui/material/Fade";
@@ -40,11 +46,49 @@ function SlideTransition(props) {
   return <Slide {...props} direction="up" />;
 }
 
+const normalizeClassName = (value) => String(value || "").replace(/\s|\./g, "").toUpperCase();
+
+const getNextClassName = (currentClass, classes) => {
+  const normalized = normalizeClassName(currentClass);
+  const classIndex = classes.findIndex(
+    (schoolClass) => normalizeClassName(schoolClass.name) === normalized,
+  );
+  if (classIndex >= 0 && classIndex < classes.length - 1) {
+    const next = classes[classIndex + 1];
+    if (normalizeClassName(currentClass) === "P7" && normalizeClassName(next.name) !== "S1") {
+      return classes.find((schoolClass) => normalizeClassName(schoolClass.name) === "S1")?.name || null;
+    }
+    return next.name;
+  }
+  const primaryMatch = normalized.match(/^P(\d+)$/);
+  if (primaryMatch) {
+    const year = Number(primaryMatch[1]);
+    if (year < 7) return `P${year + 1}`;
+    if (year === 7) {
+      return classes.find((schoolClass) => normalizeClassName(schoolClass.name) === "S1")?.name || "S1";
+    }
+  }
+  const secondaryMatch = normalized.match(/^S(\d+)$/);
+  if (secondaryMatch && Number(secondaryMatch[1]) < 6) {
+    return `S${Number(secondaryMatch[1]) + 1}`;
+  }
+  return null;
+};
+
 const Students = () => {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const [error, setError] = React.useState("");
   const { user } = useContext(AuthContext);
+  const {
+    classes: schoolClasses,
+    academicConfig,
+    students: schoolStudents,
+    generateAdmissionNumber,
+    schoolType,
+    logActivity,
+  } = useSchool();
+  const showCombination = schoolType === "secondary";
   const [open, setOpen] = React.useState(false);
   const [studentData, setStudentData] = React.useState({
     name: "",
@@ -56,6 +100,7 @@ const Students = () => {
     school_name: user?.school_name,
     admissionNumber: "",
     stream: "",
+    photo: "",
     combination: "",
     nin: "",
     address: "",
@@ -69,15 +114,204 @@ const Students = () => {
   const [classFilter, setClassFilter] = useState("");
   const [isexport, setIsexport] = useState(false);
   const [refresh, setRefresh] = useState(false);
-  const [files, setFiles] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [promotionDialogOpen, setPromotionDialogOpen] = useState(false);
+  const [promotionLoading, setPromotionLoading] = useState(false);
+  const [promotionError, setPromotionError] = useState("");
+  const [promotionNotice, setPromotionNotice] = useState("");
+  const [promotionOutcomes, setPromotionOutcomes] = useState([]);
+  const admissionSequence = React.useRef(1);
+  const canManageSchool = ["headteacher", "admin", "super-admin"].includes(
+    user?.role,
+  );
+  const admissionClass = schoolClasses.find(
+    (schoolClass) =>
+      normalizeClassName(schoolClass.name) ===
+      normalizeClassName(studentData.classLevel),
+  );
+  const admissionStreams = admissionClass?.streams || [];
+  const promotionClass = schoolClasses.find(
+    (schoolClass) =>
+      normalizeClassName(schoolClass.name) ===
+      normalizeClassName(classFilter),
+  );
+  const promotionPassMark = Number(promotionClass?.passMark ?? 50);
+
+  React.useEffect(() => {
+    admissionSequence.current = Math.max(
+      admissionSequence.current,
+      schoolStudents.length + 1,
+    );
+  }, [schoolStudents.length]);
 
   const handleChange = (event) => {
     setStudentData({ ...studentData, [event.target.name]: event.target.value });
   };
 
+  const handleStudentPhotoUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const photo = await uploadImageFile(file);
+      setStudentData((current) => ({ ...current, photo }));
+      setError("");
+    } catch (uploadError) {
+      setError(uploadError.message);
+    } finally {
+      event.target.value = "";
+    }
+  };
+
   const handleClickOpen = () => {
+    const admissionNumber = generateAdmissionNumber(admissionSequence.current);
+    admissionSequence.current += 1;
+    setStudentData((current) => ({ ...current, admissionNumber }));
     setOpen(true);
+  };
+
+  const handlePromoteClass = async () => {
+    if (!canManageSchool) {
+      setPromotionError("Only a headteacher can promote students.");
+      return;
+    }
+    if (!classFilter) {
+      setPromotionError("Select a class before starting promotion.");
+      return;
+    }
+    if (!user?.school_name || !user?.school_id) {
+      setPromotionError("School information is unavailable; promotion cannot continue.");
+      return;
+    }
+
+    setPromotionLoading(true);
+    setPromotionError("");
+    setPromotionNotice("");
+    setPromotionOutcomes([]);
+    try {
+      const [studentResponse, resultResponse] = await Promise.all([
+        apiRequest.get(
+          `/api/admin/students/${encodeURIComponent(user.school_name)}?class=${encodeURIComponent(classFilter)}&page=1&limit=1000`,
+        ),
+        apiRequest.get(`/api/admin/results/${user.school_id}`),
+      ]);
+      const classStudents = studentResponse.data?.students || [];
+      const schoolResults = resultResponse.data?.results || [];
+      const resultsByStudent = new Map();
+      schoolResults.forEach((result) => {
+        const resultStudentId = String(
+          result.student?._id || result.student?.id || result.student || "",
+        );
+        if (!resultStudentId) return;
+        const score = Number(result.score);
+        if (Number.isFinite(score)) {
+          const marks = resultsByStudent.get(resultStudentId) || [];
+          marks.push(score);
+          resultsByStudent.set(resultStudentId, marks);
+        }
+      });
+
+      const outcomes = await Promise.all(
+        classStudents.map(async (student) => {
+          const studentMarks =
+            resultsByStudent.get(String(student._id || student.id)) || [];
+          const average = studentMarks.length
+            ? studentMarks.reduce((sum, mark) => sum + mark, 0) /
+              studentMarks.length
+            : null;
+          const currentClass = schoolClasses.find(
+            (schoolClass) =>
+              normalizeClassName(schoolClass.name) ===
+              normalizeClassName(student.classLevel || classFilter),
+          );
+          const classPassMark = Number(currentClass?.passMark ?? 50);
+          const passed = average !== null && average >= classPassMark;
+          const nextClass = passed
+            ? getNextClassName(student.classLevel || classFilter, schoolClasses)
+            : null;
+          const status = passed
+            ? nextClass
+              ? "Promoted"
+              : "Graduated"
+            : "Detained / Repeat";
+          const updates = {
+            status,
+            ...(passed && nextClass ? { classLevel: nextClass } : {}),
+          };
+
+          try {
+            const response = await apiRequest.put(
+              `/api/admin/update-student/${student._id || student.id}`,
+              updates,
+            );
+            if (!response.data?.student) {
+              throw new Error(
+                response.data?.message || "The student record was not updated.",
+              );
+            }
+            return {
+              id: student._id || student.id,
+              name: student.name,
+              previousClass: student.classLevel || classFilter,
+              nextClass,
+              average,
+              status,
+              updated: true,
+            };
+          } catch (updateError) {
+            return {
+              id: student._id || student.id,
+              name: student.name,
+              previousClass: student.classLevel || classFilter,
+              nextClass,
+              average,
+              status,
+              updated: false,
+              error:
+                updateError.response?.data?.message ||
+                updateError.message ||
+                "Update failed.",
+            };
+          }
+        }),
+      );
+
+      const successful = outcomes.filter((outcome) => outcome.updated);
+      const promoted = successful.filter((outcome) => outcome.status === "Promoted").length;
+      const graduated = successful.filter((outcome) => outcome.status === "Graduated").length;
+      const detained = successful.filter(
+        (outcome) => outcome.status === "Detained / Repeat",
+      ).length;
+      const failed = outcomes.length - successful.length;
+      setPromotionOutcomes(outcomes);
+      setPromotionNotice(
+        `Promotion complete: ${promoted} promoted, ${graduated} completed the final class, ${detained} detained / repeat${failed ? `, ${failed} update${failed === 1 ? "" : "s"} failed` : ""}.`,
+      );
+      try {
+        await logActivity(
+          `Promoted class ${classFilter} using its ${promotionPassMark}% pass mark: ${promoted} promoted, ${detained} detained / repeat, ${graduated} graduated`,
+        );
+      } catch (activityError) {
+        setPromotionError(
+          `Promotion completed, but the activity log could not be saved: ${activityError.message}`,
+        );
+      }
+      if (failed) {
+        setPromotionError(
+          "Some student records could not be updated. Review the failed rows below and try again.",
+        );
+      }
+      setPromotionDialogOpen(false);
+      setRefresh((previous) => !previous);
+    } catch (promotionRequestError) {
+      setPromotionError(
+        promotionRequestError.response?.data?.error ||
+          promotionRequestError.response?.data?.message ||
+          promotionRequestError.message ||
+          "Could not load class students and results. No promotion updates were attempted.",
+      );
+    } finally {
+      setPromotionLoading(false);
+    }
   };
 
   const handleClose = (event, reason) => {
@@ -99,6 +333,7 @@ const Students = () => {
       school_name: user?.school_name,
       admissionNumber: "",
       stream: "",
+      photo: "",
       combination: "",
       nin: "",
       address: "",
@@ -145,7 +380,7 @@ const Students = () => {
         PHONE: "+256700000000",
         EMAIL: "john.doe@school.com",
         NIN: "CM123456789ABC",
-        COMBINATION: "PCM",
+        ...(showCombination ? { COMBINATION: "PCM" } : {}),
         ADDRESS: "123 Main Street, Kampala",
         "HEALTH STATUS": "Healthy",
         "EMERGENCY CONTACT": "+256711111111",
@@ -162,7 +397,7 @@ const Students = () => {
         PHONE: "+256722222222",
         EMAIL: "jane.smith@school.com",
         NIN: "CF987654321XYZ",
-        COMBINATION: "BCM",
+        ...(showCombination ? { COMBINATION: "BCM" } : {}),
         ADDRESS: "456 Oak Avenue, Entebbe",
         "HEALTH STATUS": "Healthy",
         "EMERGENCY CONTACT": "+256733333333",
@@ -226,7 +461,6 @@ const Students = () => {
     }
 
     setRefresh((prev) => !prev);
-    setFiles([]);
     setIsUploading(false);
 
     if (totalFailed === 0) {
@@ -242,7 +476,6 @@ const Students = () => {
 
   const handleFileUpload = (e) => {
     const selectedFiles = Array.from(e.target.files);
-    setFiles(selectedFiles);
     if (selectedFiles.length > 0) {
       uploadMultipleFiles(selectedFiles);
     }
@@ -278,7 +511,7 @@ const Students = () => {
   };
 
   return (
-    <Box m="20px">
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
       <Snackbar
         open={snapy.open}
         onClose={handleCloseTransition}
@@ -303,48 +536,19 @@ const Students = () => {
         </Box>
       )}
 
-      <Box
-        display="flex"
-        flexDirection={{ xs: "column", md: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "flex-start", md: "center" }}
-        mb="20px"
-        gap={2}
-      >
-        <Box>
-          <Typography variant="h3" fontWeight="bold" mb={1}>
-            {files && null}
-            Students
-          </Typography>
-          <Typography variant="h6" color="text.secondary">
-            Manage your Students.
-          </Typography>
-        </Box>
-
-        <Box
-          sx={{
-            color: colors.blueAccent[300],
-            width: { xs: "100%", md: "auto" },
-          }}
-        >
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ color: colors.blueAccent[300] }}
+      <Header
+        title="Students"
+        subtitle="Manage student records, admissions, and class assignments."
+        action={
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={handleClickOpen}
           >
-            <strong>Bulk Import:</strong> Download template, fill with student
-            data, then upload Excel file.
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Required fields: Admission No, Name, Email, Username
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Do not include streams or classes that are not listed for your
-            school. You can first add them on list before using for bulk import
-            entry.
-          </Typography>
-        </Box>
-      </Box>
+            + Add Student
+          </Button>
+        }
+      />
       {/* dialog */}
       <Dialog
         disableEscapeKeyDown
@@ -373,6 +577,24 @@ const Students = () => {
               maxWidth: "100%",
             }}
           >
+            <Stack direction="row" spacing={2} alignItems="center">
+              <Avatar
+                src={studentData.photo || undefined}
+                alt={studentData.name || "Student photo"}
+                sx={{ width: 64, height: 64 }}
+              >
+                {studentData.name?.charAt(0)?.toUpperCase()}
+              </Avatar>
+              <Button component="label" variant="outlined" startIcon={<UploadIcon />}>
+                Upload student photo
+                <input
+                  hidden
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handleStudentPhotoUpload}
+                />
+              </Button>
+            </Stack>
             <FormControl sx={{ color: colors.blueAccent[300] }}>
               {/* Name field */}
               <TextField
@@ -649,12 +871,11 @@ const Students = () => {
                 }
                 onFocus={() => setError("")}
               >
-                <MenuItem value="S1">S1</MenuItem>
-                <MenuItem value="S2">S2</MenuItem>
-                <MenuItem value="S3">S3</MenuItem>
-                <MenuItem value="S4">S4</MenuItem>
-                <MenuItem value="S5">S5</MenuItem>
-                <MenuItem value="S6">S6</MenuItem>
+                {schoolClasses.map((schoolClass) => (
+                  <MenuItem key={schoolClass.id} value={schoolClass.name}>
+                    {schoolClass.name}
+                  </MenuItem>
+                ))}
               </Select>
             </FormControl>
             <FormControl sx={{ color: colors.blueAccent[300] }}>
@@ -740,18 +961,15 @@ const Students = () => {
                 }
                 onFocus={() => setError("")}
               >
-                <MenuItem value="SCI">SCI</MenuItem>
-                <MenuItem value="ARTS">ARTS</MenuItem>
-                <MenuItem value="N">N</MenuItem>
-                <MenuItem value="E">E</MenuItem>
-                <MenuItem value="S">S</MenuItem>
-                <MenuItem value="W">W</MenuItem>
-                <MenuItem value="NE">NE</MenuItem>
-                <MenuItem value="NW">NW</MenuItem>
-                <MenuItem value="SE">SE</MenuItem>
-                <MenuItem value="SW">SW</MenuItem>
+                {(admissionStreams.length
+                  ? admissionStreams
+                  : ["SCI", "ARTS", "N", "E", "S", "W", "NE", "NW", "SE", "SW"]
+                ).map((stream) => (
+                  <MenuItem key={stream} value={stream}>{stream}</MenuItem>
+                ))}
               </Select>
             </FormControl>
+            {showCombination && (
             <FormControl sx={{ color: colors.blueAccent[300] }}>
               <InputLabel
                 id="combination-id"
@@ -806,6 +1024,7 @@ const Students = () => {
                 <MenuItem value="MAT">MAT</MenuItem>
               </Select>
             </FormControl>
+            )}
             <FormControl sx={{ color: colors.blueAccent[300] }}>
               <TextField
                 name="nin"
@@ -1092,32 +1311,116 @@ const Students = () => {
         </DialogActions>
       </Dialog>
       {/* end */}
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        spacing={1}
-        mb="5px"
-        alignItems={{ xs: "stretch", md: "center" }}
-        sx={{ width: "100%" }}
+      <Dialog
+        open={promotionDialogOpen}
+        onClose={() => {
+          if (!promotionLoading) setPromotionDialogOpen(false);
+        }}
+        fullWidth
+        maxWidth="sm"
       >
+        <DialogTitle>Promote class students?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ pt: 1 }}>
+            <Typography>
+              Confirm promotion for class <strong>{classFilter}</strong>.
+            </Typography>
+            <Alert severity="info">
+              Students with an average of recorded marks at or above{" "}
+              <strong>{promotionPassMark}%</strong> for this class will move to
+              the next class. Students below the cutoff, including those with
+              no recorded marks, will be marked <strong>Detained / Repeat</strong>.
+            </Alert>
+            <Typography variant="body2" color="text.secondary">
+              Academic year: {academicConfig.academicYear} · {academicConfig.currentTerm}
+            </Typography>
+            {promotionError && <Alert severity="error">{promotionError}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2.5, pt: 0 }}>
+          <Button
+            onClick={() => setPromotionDialogOpen(false)}
+            disabled={promotionLoading}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="secondary"
+            onClick={handlePromoteClass}
+            disabled={promotionLoading}
+          >
+            {promotionLoading ? "Promoting…" : "Confirm Promote"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {promotionNotice && (
+        <Alert severity={promotionError ? "warning" : "success"} sx={{ mb: 2 }}>
+          {promotionNotice}
+        </Alert>
+      )}
+      {promotionError && !promotionDialogOpen && (
+        <Alert severity="error" sx={{ mb: 2 }}>{promotionError}</Alert>
+      )}
+      {promotionOutcomes.length > 0 && (
+        <Card sx={{ p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
+          <Typography variant="h6" fontWeight={700} sx={{ mb: 1.5 }}>
+            Promotion results · {classFilter}
+          </Typography>
+          <Stack spacing={1}>
+            {promotionOutcomes.map((outcome) => (
+              <Stack
+                key={outcome.id}
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1}
+                alignItems={{ sm: "center" }}
+                justifyContent="space-between"
+                sx={{ py: 0.75, borderBottom: "1px solid", borderColor: "divider" }}
+              >
+                <Box>
+                  <Typography fontWeight={600}>{outcome.name}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {outcome.average === null
+                      ? "No recorded marks"
+                      : `Average: ${outcome.average.toFixed(1)}%`}
+                    {outcome.updated && outcome.nextClass
+                      ? ` · ${outcome.previousClass} → ${outcome.nextClass}`
+                      : ""}
+                    {outcome.error ? ` · ${outcome.error}` : ""}
+                  </Typography>
+                </Box>
+                <Chip
+                  size="small"
+                  color={
+                    !outcome.updated
+                      ? "warning"
+                      : outcome.status === "Detained / Repeat"
+                        ? "error"
+                        : outcome.status === "Graduated"
+                          ? "info"
+                          : "success"
+                  }
+                  label={outcome.updated ? outcome.status : "Update failed"}
+                />
+              </Stack>
+            ))}
+          </Stack>
+        </Card>
+      )}
+
+      <Card sx={{ p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          spacing={1}
+          alignItems={{ xs: "stretch", md: "center" }}
+          sx={{ width: "100%" }}
+        >
         <Stack
           spacing={2}
           direction={{ xs: "column", sm: "row" }}
           sx={{ flex: 1, width: { xs: "100%", md: "auto" } }}
         >
-          <Button
-            sx={{
-              color: colors.primary[500],
-              width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "50px" },
-            }}
-            onClick={handleClickOpen}
-            variant="contained"
-            startIcon={<AddIcon />}
-            color={theme.palette.mode === "dark" ? "secondary" : "primary"}
-          >
-            Add
-          </Button>
-
           <Button
             sx={{
               color: colors.blueAccent[300],
@@ -1223,24 +1526,39 @@ const Students = () => {
                 <MenuItem value="">
                   <em>All Students</em>
                 </MenuItem>
-                <MenuItem value="S1">S1</MenuItem>
-                <MenuItem value="S2">S2</MenuItem>
-                <MenuItem value="S3">S3</MenuItem>
-                <MenuItem value="S4">S4</MenuItem>
-                <MenuItem value="S5">S5</MenuItem>
-                <MenuItem value="S6">S6</MenuItem>
+                {schoolClasses.map((schoolClass) => (
+                  <MenuItem key={schoolClass.id} value={schoolClass.name}>
+                    {schoolClass.name}
+                  </MenuItem>
+                ))}
               </Select>
             </FormControl>
           </Box>
+          {canManageSchool && (
+            <Button
+              variant="contained"
+              color="secondary"
+              disabled={!classFilter || promotionLoading}
+              onClick={() => {
+                setPromotionError("");
+                setPromotionDialogOpen(true);
+              }}
+            >
+              Promote Class Students
+            </Button>
+          )}
         </Box>
-      </Stack>
+        </Stack>
+      </Card>
 
-      <StudentsTable
-        search={search}
-        classFilter={classFilter}
-        isexport={isexport}
-        refresh={refresh}
-      />
+      <Card sx={{ p: { xs: 1, md: 2 }, borderRadius: 3, overflow: "hidden" }}>
+        <StudentsTable
+          search={search}
+          classFilter={classFilter}
+          isexport={isexport}
+          refresh={refresh}
+        />
+      </Card>
     </Box>
   );
 };

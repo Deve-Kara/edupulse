@@ -1,1514 +1,785 @@
-import React, { useState, useContext, useEffect } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import {
-  Box,
-  Typography,
-  Card,
-  CardContent,
-  Grid,
-  Avatar,
-  Button,
-  TextField,
-  Switch,
-  FormControlLabel,
-  Divider,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemIcon,
-  Chip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   Alert,
-  Tabs,
+  Avatar,
+  Box,
+  Button,
+  Card,
+  Chip,
+  Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Grid,
+  LinearProgress,
+  Stack,
+  Switch,
   Tab,
-  Paper,
-  IconButton,
-  InputAdornment,
+  Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
 } from "@mui/material";
-import {
-  Person as PersonIcon,
-  Security as SecurityIcon,
-  School as SchoolIcon,
-  Settings as SettingsIcon,
-  Notifications as NotificationsIcon,
-  History as HistoryIcon,
-  Edit as EditIcon,
-  Save as SaveIcon,
-  Cancel as CancelIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
-  Email as EmailIcon,
-  Phone as PhoneIcon,
-  LocationOn as LocationIcon,
-} from "@mui/icons-material";
-import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
-import { tokens, ColorModeContext } from "../../theme";
-import { AuthContext } from "../../context/AuthContext";
+import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
+import SecurityOutlinedIcon from "@mui/icons-material/SecurityOutlined";
+import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
+import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
+import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
+import Header from "../../components/Header";
 import { apiRequest } from "../../api";
-import capusername from "../../components/Capitalize";
+import { AuthContext } from "../../context/AuthContext";
+import { useSchool } from "../../context/SchoolContext";
+import { uploadImageFile } from "../../utils/imageUpload";
+
+const defaultPreferences = {
+  twoFactorEnabled: false,
+  emailNotifications: true,
+  smsNotifications: false,
+  systemNotifications: true,
+};
+const capitalizeFirst = (value) => {
+  const trimmed = String(value || "").trim();
+  return trimmed ? `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}` : "";
+};
+const formatSchoolName = (value) => {
+  const normalized = String(value || "").trim().toLowerCase();
+  return normalized ? `${normalized.charAt(0).toUpperCase()}${normalized.slice(1)}` : "";
+};
 
 const Account = () => {
-  const theme = useTheme();
-  const colors = tokens(theme.palette.mode);
-  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const { user, setUser } = useContext(AuthContext);
-  const colorMode = useContext(ColorModeContext);
-  const [accountMessage, setAccountMessage] = useState(null);
-
-  const displayName = user?.name?.trim() || "Super Admin";
-  const displayRole = user?.role || "super-admin";
-  const avatarInitial = (displayName.charAt(0) || "S").toUpperCase();
-
-  // State for different sections
+  const {
+    schoolProfile,
+    updateSchoolProfile,
+    activityLogs,
+    refreshActivityLogs,
+  } = useSchool();
   const [activeTab, setActiveTab] = useState(0);
-  const [editMode, setEditMode] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [passwordDialog, setPasswordDialog] = useState(false);
-
-  // Profile data
-  const [profileData, setProfileData] = useState({
-    name: user?.name || "Super Admin",
-    email: user?.email || "admin@school.com",
-    phone: user?.phone || "+1234567890",
-    schoolName: user?.school_name || "Sample School",
-    role: user?.role || "super-admin",
-    joinDate: "2026-02-15",
+  const [profile, setProfile] = useState({
+    name: user?.name || "",
+    email: user?.email || "",
+    phone: user?.phone || "",
+    avatar: "",
+    signature: schoolProfile.headteacherSignature || "",
   });
-
-  useEffect(() => {
-    if (!user) return;
-
-    setProfileData((prev) => ({
-      ...prev,
-      name: user.name ?? prev.name,
-      email: user.email ?? prev.email,
-      phone: user.phone ?? prev.phone,
-      schoolName: user.school_name ?? prev.schoolName,
-      role: user.role ?? prev.role,
-    }));
-  }, [user]);
-
-  // Password change
-  const [passwordData, setPasswordData] = useState({
+  const [schoolForm, setSchoolForm] = useState(schoolProfile);
+  const [preferences, setPreferences] = useState(defaultPreferences);
+  const [password, setPassword] = useState({
     currentPassword: "",
     newPassword: "",
     confirmPassword: "",
   });
+  const [saving, setSaving] = useState(false);
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [message, setMessage] = useState(null);
+  const [otpDialogOpen, setOtpDialogOpen] = useState(false);
+  const [demoOtp, setDemoOtp] = useState("");
+  const [otpValue, setOtpValue] = useState("");
+  const [pendingTwoFactor, setPendingTwoFactor] = useState(null);
 
-  // Preferences
-  const [preferences, setPreferences] = useState({
-    emailNotifications: true,
-    smsNotifications: false,
-    darkMode: theme.palette.mode === "dark",
-    language: "en",
-    timezone: "UTC+0",
-  });
+  const role = user?.role || "";
+  const isHeadteacher = ["headteacher", "admin", "super-admin"].includes(role);
+  const roleLabel = {
+    "super-admin": "Admin",
+    admin: "Admin",
+    headteacher: "Headteacher",
+    teacher: "Teacher",
+    student: "Parent",
+    parent: "Parent",
+  }[role] || role;
+  useEffect(() => {
+    let active = true;
+    if (!user?.id && !user?._id) {
+      setLoadingSettings(false);
+      return undefined;
+    }
 
-  // Activity log (mock data)
-  const [activityLog] = useState([
-    {
-      id: 1,
-      action: "Logged in",
-      timestamp: "2024-01-15 10:30 AM",
-      ip: "192.168.1.1",
-    },
-    {
-      id: 2,
-      action: "Updated student records",
-      timestamp: "2024-01-15 09:15 AM",
-      ip: "192.168.1.1",
-    },
-    {
-      id: 3,
-      action: "Exported report",
-      timestamp: "2024-01-14 04:20 PM",
-      ip: "192.168.1.1",
-    },
-    {
-      id: 4,
-      action: "Added new teacher",
-      timestamp: "2024-01-14 02:10 PM",
-      ip: "192.168.1.1",
-    },
+    setLoadingSettings(true);
+    apiRequest
+      .get("/api/admin/account-settings")
+      .then((response) => {
+        if (!active) return;
+        const settings = response.data || {};
+        setProfile((current) => ({
+          ...current,
+          name: user?.name || current.name,
+          email: user?.email || current.email,
+          phone: user?.phone || current.phone,
+          avatar: settings.avatar || "",
+          signature:
+            settings.schoolProfile?.headteacherSignature ||
+            current.signature ||
+            "",
+        }));
+        setPreferences({ ...defaultPreferences, ...(settings.preferences || {}) });
+        if (settings.schoolProfile) {
+          setSchoolForm((current) => ({ ...current, ...settings.schoolProfile }));
+          if (isHeadteacher) {
+            try {
+              updateSchoolProfile(settings.schoolProfile);
+            } catch (error) {
+              setMessage({
+                severity: "warning",
+                text: "Saved school details were fetched but could not be applied to this session.",
+              });
+            }
+          }
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        setMessage({
+          severity: "error",
+          text:
+            error.response?.data?.error ||
+            error.response?.data?.message ||
+            "Account settings could not be loaded from the server.",
+        });
+      })
+      .finally(() => {
+        if (active) setLoadingSettings(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    user?.id,
+    user?._id,
+    user?.name,
+    user?.email,
+    user?.phone,
+    isHeadteacher,
+    updateSchoolProfile,
   ]);
 
-  const handleTabChange = (event, newValue) => {
-    setActiveTab(newValue);
-  };
-
-  const handleProfileEdit = () => {
-    setEditMode(true);
-  };
-
-  const handleProfileSave = async () => {
+  const handleProfileSave = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setMessage(null);
     try {
-      const response = await apiRequest.put(
-        "/api/admin/update-profile",
-        profileData,
-      );
-      setUser(response.data.user);
-      setProfileData((prev) => ({ ...prev, ...response.data.user }));
-      setEditMode(false);
-      setAccountMessage({
-        severity: "success",
-        text: response.data.message || "Profile updated successfully.",
+      const response = await apiRequest.put("/api/admin/update-profile", {
+        name: capitalizeFirst(profile.name),
+        email: profile.email.trim(),
+        phone: profile.phone.trim(),
+        avatar: profile.avatar,
       });
+      const updatedUser = response.data.user;
+      if (!updatedUser) {
+        throw new Error(response.data?.message || "The profile response was incomplete.");
+      }
+      setUser((current) => ({ ...current, ...updatedUser }));
+      setProfile((current) => ({
+        ...current,
+        ...updatedUser,
+        name: capitalizeFirst(updatedUser.name || profile.name),
+      }));
+      if (isHeadteacher) {
+        const headteacherName = capitalizeFirst(profile.name);
+        try {
+          const settingsResponse = await apiRequest.put("/api/admin/account-settings", {
+            schoolProfile: {
+              headteacherName,
+              headteacherSignature: profile.signature || "",
+            },
+          });
+          updateSchoolProfile(settingsResponse.data?.schoolProfile || {
+            headteacherName,
+            headteacherSignature: profile.signature || "",
+          });
+          setSchoolForm((current) => ({
+            ...current,
+            ...(settingsResponse.data?.schoolProfile || {}),
+            headteacherName,
+            headteacherSignature: profile.signature || "",
+          }));
+        } catch (signatureError) {
+          setMessage({
+            severity: "warning",
+            text:
+              signatureError.response?.data?.error ||
+              signatureError.response?.data?.message ||
+              "Profile saved, but the headteacher name/signature could not be saved.",
+          });
+          return;
+        }
+      }
+      try {
+        await refreshActivityLogs();
+      } catch (activityError) {
+        setMessage({
+          severity: "warning",
+          text: `Profile saved, but activity logs could not be refreshed: ${activityError.message || "unknown error"}`,
+        });
+        return;
+      }
+      setMessage({ severity: "success", text: "Profile updated successfully." });
     } catch (error) {
-      console.error("Failed to update profile:", error);
-      setAccountMessage({
+      setMessage({
         severity: "error",
         text:
           error.response?.data?.error ||
           error.response?.data?.message ||
-          "Failed to update profile.",
+          "Profile could not be updated.",
       });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleProfileCancel = () => {
-    setEditMode(false);
-    // Reset to original data
-  };
-
-  const handlePasswordChange = async () => {
-    if (passwordData.newPassword !== passwordData.confirmPassword) {
-      alert("Passwords do not match");
+  const handlePasswordSave = async (event) => {
+    event.preventDefault();
+    if (password.newPassword !== password.confirmPassword) {
+      setMessage({ severity: "error", text: "The new passwords do not match." });
       return;
     }
-
+    if (password.newPassword.length < 8) {
+      setMessage({ severity: "error", text: "Use at least 8 characters for the new password." });
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
     try {
       await apiRequest.put("/api/admin/change-password", {
-        currentPassword: passwordData.currentPassword,
-        newPassword: passwordData.newPassword,
+        currentPassword: password.currentPassword,
+        newPassword: password.newPassword,
       });
-      setPasswordDialog(false);
-      setPasswordData({
-        currentPassword: "",
-        newPassword: "",
-        confirmPassword: "",
-      });
-      setAccountMessage({
-        severity: "success",
-        text: "Password changed successfully.",
-      });
+      setPassword({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      try {
+        await refreshActivityLogs();
+        setMessage({ severity: "success", text: "Password changed successfully." });
+      } catch (activityError) {
+        setMessage({
+          severity: "warning",
+          text: `Password changed, but activity logs could not be refreshed: ${activityError.message || "unknown error"}`,
+        });
+      }
     } catch (error) {
-      console.error("Failed to change password:", error);
-      setAccountMessage({
+      setMessage({
         severity: "error",
         text:
           error.response?.data?.error ||
           error.response?.data?.message ||
-          "Failed to change password.",
+          "Password could not be changed.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const persistPreferences = async (
+    nextPreferences,
+    successText = "Account preference saved.",
+  ) => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await apiRequest.put("/api/admin/account-settings", {
+        preferences: nextPreferences,
+      });
+      setPreferences({ ...defaultPreferences, ...(response.data.preferences || {}) });
+      try {
+        await refreshActivityLogs();
+      } catch (activityError) {
+        setMessage({
+          severity: "warning",
+          text: `Preference saved, but activity logs could not be refreshed: ${activityError.message || "unknown error"}`,
+        });
+        return true;
+      }
+      setMessage({ severity: "success", text: successText });
+      return true;
+    } catch (error) {
+      setMessage({
+        severity: "error",
+        text:
+          error.response?.data?.error ||
+          error.response?.data?.message ||
+          "The preference could not be saved on the server.",
+      });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const beginTwoFactorUpdate = (enabled) => {
+    try {
+      if (!window.crypto?.getRandomValues) {
+        throw new Error("Secure random generation is unavailable in this browser.");
+      }
+      const randomValue = new Uint32Array(1);
+      window.crypto.getRandomValues(randomValue);
+      setDemoOtp(String(randomValue[0] % 1000000).padStart(6, "0"));
+      setOtpValue("");
+      setPendingTwoFactor(enabled);
+      setOtpDialogOpen(true);
+    } catch (otpError) {
+      setMessage({
+        severity: "error",
+        text: otpError.message || "Two-factor setup could not be started.",
       });
     }
   };
 
-  const handlePreferenceChange = (field, value) => {
-    setPreferences((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+  const handleVerifyTwoFactor = async () => {
+    if (otpValue.trim() !== demoOtp) {
+      setMessage({ severity: "error", text: "The verification code is incorrect." });
+      return;
+    }
+    const saved = await persistPreferences({
+      ...preferences,
+      twoFactorEnabled: pendingTwoFactor,
+    }, `Two-factor authentication ${pendingTwoFactor ? "enabled" : "disabled"} in Demo Mode.`);
+    if (saved) {
+      setOtpDialogOpen(false);
+      setPendingTwoFactor(null);
+      setDemoOtp("");
+      setOtpValue("");
+    }
   };
 
-  const TabPanel = ({ children, value, index }) => (
-    <div role="tabpanel" hidden={value !== index}>
-      {value === index && <Box sx={{ p: isMobile ? 2 : 3 }}>{children}</Box>}
-    </div>
+  const handleSchoolSave = async (event) => {
+    event.preventDefault();
+    const formattedName = formatSchoolName(schoolForm.name);
+    if (!formattedName || !schoolForm.admissionPrefix.trim()) {
+      setMessage({ severity: "error", text: "School name and admission prefix are required." });
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await apiRequest.put("/api/admin/account-settings", {
+        schoolProfile: {
+          name: formattedName,
+          schoolId: (schoolForm.schoolId || "").trim(),
+          address: (schoolForm.address || "").trim(),
+          email: (schoolForm.email || "").trim(),
+          tel: (schoolForm.tel || "").trim(),
+          logo: schoolForm.logo || "",
+          headteacherName: schoolForm.headteacherName || "",
+          headteacherSignature: schoolForm.headteacherSignature || "",
+          admissionPrefix: schoolForm.admissionPrefix.trim().toUpperCase(),
+        },
+      });
+      const savedSchoolProfile = response.data.schoolProfile;
+      if (!savedSchoolProfile) {
+        throw new Error(response.data?.message || "The school profile response was incomplete.");
+      }
+      updateSchoolProfile({
+        ...savedSchoolProfile,
+      });
+      setSchoolForm(savedSchoolProfile);
+      setUser((current) => ({ ...current, school_name: savedSchoolProfile.name }));
+      try {
+        await refreshActivityLogs();
+      } catch (activityError) {
+        setMessage({
+          severity: "warning",
+          text: `School details saved, but activity logs could not be refreshed: ${activityError.message || "unknown error"}`,
+        });
+        return;
+      }
+      setMessage({
+        severity: "success",
+        text: "School details saved and shared across school scenes.",
+      });
+    } catch (error) {
+      setMessage({
+        severity: "error",
+        text:
+          error.response?.data?.error ||
+          error.response?.data?.message ||
+          error.message ||
+          "School details could not be saved.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleImageUpload = async (event, field, updateValue) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setMessage(null);
+    try {
+      const imageData = await uploadImageFile(file);
+      updateValue((current) => ({ ...current, [field]: imageData }));
+    } catch (uploadError) {
+      setMessage({
+        severity: "error",
+        text: uploadError.message || `${field} image could not be uploaded.`,
+      });
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const tabs = useMemo(
+    () => [
+      { label: "Profile", icon: <PersonOutlineIcon /> },
+      { label: "Security", icon: <SecurityOutlinedIcon /> },
+      ...(isHeadteacher ? [{ label: "School Details", icon: <SchoolOutlinedIcon /> }] : []),
+      { label: "Preferences & Notifications", icon: <TuneOutlinedIcon /> },
+      ...(isHeadteacher ? [{ label: "Activity Logs", icon: <HistoryOutlinedIcon /> }] : []),
+    ],
+    [isHeadteacher],
   );
-
-  // const [work, setWork] = useState({
-  //   name: "",
-  // });
-
-  // const handlework = (e) => {
-  //   setWork(e.target.value);
-  // };
+  const selectedTab = tabs[activeTab]?.label || "Profile";
 
   return (
-    <Box m={isMobile ? "10px" : "20px"}>
-      {accountMessage && (
-        <Alert
-          severity={accountMessage.severity}
-          sx={{ mb: 2 }}
-          onClose={() => setAccountMessage(null)}
-        >
-          {accountMessage.text}
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Header title="Account Settings" subtitle="Manage your profile, security, and school preferences." />
+      {message && (
+        <Alert severity={message.severity} sx={{ mb: 2 }} onClose={() => setMessage(null)}>
+          {message.text}
         </Alert>
       )}
-      {/* Header */}
-      <Box mb={3}>
-        <Typography variant={isMobile ? "h4" : "h3"} fontWeight="bold" mb={1}>
-          Account Settings
-        </Typography>
-        <Typography variant={isMobile ? "body1" : "h6"} color="text.secondary">
-          Manage your account and preferences{" "}
-        </Typography>
-      </Box>
-
-      {/* Profile Card */}
-      <Card
-        elevation={2}
-        sx={{
-          mb: 3,
-          backgroundColor: colors.primary[400],
-          borderRadius: 2,
-          border: `1px solid ${colors.grey[700]}`,
-          transition: "all 0.3s ease-in-out",
-          "&:hover": {
-            elevation: 4,
-            boxShadow:
-              theme.palette.mode === "dark"
-                ? "0 8px 24px rgba(0,0,0,0.4)"
-                : "0 8px 24px rgba(0,0,0,0.12)",
-          },
-        }}
-      >
-        <CardContent sx={{ p: 3 }}>
-          <Box
-            display="flex"
-            flexDirection={isMobile ? "column" : "row"}
-            alignItems={isMobile ? "center" : "center"}
-            gap={3}
-            textAlign={isMobile ? "center" : "left"}
-          >
-            <Avatar
-              sx={{
-                width: isMobile ? 64 : 88,
-                height: isMobile ? 64 : 88,
-                bgcolor: colors.greenAccent[500],
-                fontSize: isMobile ? "1.75rem" : "2.25rem",
-                fontWeight: 600,
-                border: `3px solid ${colors.primary[300]}`,
-                boxShadow:
-                  theme.palette.mode === "dark"
-                    ? "0 4px 12px rgba(0,0,0,0.3)"
-                    : "0 4px 12px rgba(0,0,0,0.15)",
-              }}
-            >
-              {avatarInitial}
-            </Avatar>
-            <Box flex={1} minWidth={0}>
-              <Typography
-                variant={isMobile ? "h5" : "h4"}
-                fontWeight={600}
-                sx={{
-                  color: colors.grey[100],
-                  mb: 0.5,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {capusername(displayName)}
-              </Typography>
-              <Typography
-                variant={isMobile ? "body1" : "h6"}
-                sx={{
-                  color: colors.grey[300],
-                  mb: 1,
-                  fontWeight: 400,
-                }}
-              >
-                {displayRole === "super-admin" && "Super Admin"}
-                {displayRole === "admin" && "Admin"}
-                {displayRole === "teacher" && "Teacher"}
-                {displayRole === "student" && "Student"}
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{
-                  color: colors.grey[400],
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.5,
-                }}
-              >
-                <HistoryIcon sx={{ fontSize: "1rem" }} />
-                Member since{" "}
-                {new Date(profileData.joinDate).toLocaleDateString()}
-              </Typography>
-            </Box>
-            <Box
-              mt={isMobile ? 2 : 0}
-              width={isMobile ? "100%" : "auto"}
-              display="flex"
-              justifyContent={isMobile ? "center" : "flex-end"}
-            >
-              {!editMode ? (
-                <Button
-                  variant="contained"
-                  startIcon={<EditIcon />}
-                  onClick={handleProfileEdit}
-                  sx={{
-                    backgroundColor: colors.greenAccent[500],
-                    color: colors.grey[900],
-                    fontWeight: 600,
-                    px: 3,
-                    py: 1.5,
-                    borderRadius: 2,
-                    boxShadow:
-                      theme.palette.mode === "dark"
-                        ? "0 4px 12px rgba(0,0,0,0.3)"
-                        : "0 4px 12px rgba(0,0,0,0.15)",
-                    transition: "all 0.2s ease-in-out",
-                    "&:hover": {
-                      backgroundColor: colors.greenAccent[400],
-                      transform: "translateY(-1px)",
-                      boxShadow:
-                        theme.palette.mode === "dark"
-                          ? "0 6px 20px rgba(0,0,0,0.4)"
-                          : "0 6px 20px rgba(0,0,0,0.2)",
-                    },
-                    width: isMobile ? "100%" : "auto",
-                  }}
-                >
-                  Edit Profile
-                </Button>
-              ) : (
-                <Box
-                  display="flex"
-                  gap={1.5}
-                  width={isMobile ? "100%" : "auto"}
-                >
-                  <Button
-                    variant="outlined"
-                    startIcon={<CancelIcon />}
-                    onClick={handleProfileCancel}
-                    sx={{
-                      color: colors.grey[300],
-                      borderColor: colors.grey[600],
-                      fontWeight: 500,
-                      px: 2.5,
-                      py: 1.5,
-                      borderRadius: 2,
-                      transition: "all 0.2s ease-in-out",
-                      "&:hover": {
-                        backgroundColor: colors.grey[800],
-                        borderColor: colors.grey[500],
-                      },
-                      flex: isMobile ? 1 : "auto",
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="contained"
-                    startIcon={<SaveIcon />}
-                    onClick={handleProfileSave}
-                    sx={{
-                      backgroundColor: colors.greenAccent[500],
-                      color: colors.grey[900],
-                      fontWeight: 600,
-                      px: 3,
-                      py: 1.5,
-                      borderRadius: 2,
-                      boxShadow:
-                        theme.palette.mode === "dark"
-                          ? "0 4px 12px rgba(0,0,0,0.3)"
-                          : "0 4px 12px rgba(0,0,0,0.15)",
-                      transition: "all 0.2s ease-in-out",
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[400],
-                        transform: "translateY(-1px)",
-                        boxShadow:
-                          theme.palette.mode === "dark"
-                            ? "0 6px 20px rgba(0,0,0,0.4)"
-                            : "0 6px 20px rgba(0,0,0,0.2)",
-                      },
-                      flex: isMobile ? 1 : "auto",
-                    }}
-                  >
-                    Save
-                  </Button>
-                </Box>
-              )}
-            </Box>
+      {loadingSettings && (
+        <LinearProgress sx={{ mb: 2, borderRadius: 99 }} />
+      )}
+      <Card sx={{ borderRadius: 3, mb: 3, p: { xs: 2, md: 3 } }}>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems="center">
+          <Avatar src={profile.avatar || undefined} sx={{ width: 72, height: 72, bgcolor: "primary.main", fontSize: 28 }}>
+            {profile.name?.charAt(0)?.toUpperCase() || "E"}
+          </Avatar>
+          <Box sx={{ flex: 1, textAlign: { xs: "center", sm: "left" } }}>
+            <Typography variant="h5" fontWeight={800}>{profile.name || "Account"}</Typography>
+            <Typography color="text.secondary">{profile.email}</Typography>
           </Box>
-        </CardContent>
+          <Chip label={roleLabel} color="primary" variant="outlined" />
+        </Stack>
       </Card>
 
-      {/* Tabs */}
-      <Paper
-        elevation={1}
-        sx={{
-          backgroundColor: colors.primary[400],
-          borderRadius: 2,
-          border: `1px solid ${colors.grey[700]}`,
-          overflow: "hidden",
-        }}
-      >
+      <Card sx={{ borderRadius: 3, overflow: "hidden" }}>
         <Tabs
           value={activeTab}
-          onChange={handleTabChange}
-          variant={isMobile ? "scrollable" : "standard"}
-          scrollButtons={isMobile ? "auto" : false}
+          onChange={(event, value) => setActiveTab(value)}
+          variant="scrollable"
+          scrollButtons="auto"
           allowScrollButtonsMobile
-          sx={{
-            borderBottom: `1px solid ${colors.grey[700]}`,
-            backgroundColor: colors.primary[500],
-            "& .MuiTab-root": {
-              color: colors.grey[300],
-              fontWeight: 500,
-              fontSize: isMobile ? "0.875rem" : "0.95rem",
-              minWidth: isMobile ? "auto" : "140px",
-              py: 2,
-              px: isMobile ? 2 : 3,
-              minHeight: 64,
-              transition: "all 0.2s ease-in-out",
-              borderRadius: 0,
-              "&:hover": {
-                backgroundColor: colors.primary[300],
-                color: colors.grey[100],
-              },
-              "&.Mui-selected": {
-                color: colors.greenAccent[400],
-                backgroundColor: colors.primary[600],
-                fontWeight: 600,
-              },
-            },
-            "& .MuiTabs-indicator": {
-              backgroundColor: colors.greenAccent[500],
-              height: 3,
-              borderRadius: "3px 3px 0 0",
-            },
-            "& .MuiTabs-scrollButtons": {
-              color: colors.grey[400],
-              "&:hover": {
-                backgroundColor: colors.primary[300],
-              },
-              "&.Mui-disabled": {
-                opacity: 0.3,
-              },
-            },
-          }}
+          sx={{ borderBottom: 1, borderColor: "divider", px: { xs: 1, md: 2 } }}
         >
-          <Tab
-            icon={
-              <PersonIcon sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }} />
-            }
-            label={isMobile ? "" : "Profile"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
-          <Tab
-            icon={
-              <SecurityIcon
-                sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }}
-              />
-            }
-            label={isMobile ? "" : "Security"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
-          <Tab
-            icon={
-              <SchoolIcon sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }} />
-            }
-            label={isMobile ? "" : "School"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
-          <Tab
-            icon={
-              <SettingsIcon
-                sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }}
-              />
-            }
-            label={isMobile ? "" : "Preferences"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
-          <Tab
-            icon={
-              <NotificationsIcon
-                sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }}
-              />
-            }
-            label={isMobile ? "" : "Notifications"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
-          <Tab
-            icon={
-              <HistoryIcon sx={{ fontSize: isMobile ? "1.25rem" : "1.5rem" }} />
-            }
-            label={isMobile ? "" : "Activity"}
-            iconPosition={isMobile ? "top" : "start"}
-          />
+          {tabs.map((tab) => (
+            <Tab key={tab.label} icon={tab.icon} iconPosition="start" label={tab.label} />
+          ))}
         </Tabs>
-
-        {/* Profile Tab */}
-
-        <TabPanel value={activeTab} index={0}>
-          <Grid container spacing={3}>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Full Name"
-                value={profileData.name}
-                onChange={(e) =>
-                  setProfileData((prev) => ({ ...prev, name: e.target.value }))
-                }
-                InputProps={{ readOnly: !editMode }}
-                variant={editMode ? "outlined" : "filled"}
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiOutlinedInput-root": {
-                    "& fieldset": {
-                      borderColor: colors.grey[400],
-                    },
-                    "&:hover fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                    "&.Mui-focused fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[500],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[500],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Email"
-                type="email"
-                value={profileData.email}
-                onChange={(e) =>
-                  setProfileData((prev) => ({ ...prev, email: e.target.value }))
-                }
-                variant={editMode ? "outlined" : "filled"}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <EmailIcon sx={{ color: colors.grey[300] }} />
-                    </InputAdornment>
-                  ),
-                  readOnly: !editMode,
-                }}
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiOutlinedInput-root": {
-                    "& fieldset": {
-                      borderColor: colors.grey[400],
-                    },
-                    "&:hover fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                    "&.Mui-focused fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[500],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[500],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Phone"
-                value={profileData.phone}
-                onChange={(e) =>
-                  setProfileData((prev) => ({ ...prev, phone: e.target.value }))
-                }
-                variant={editMode ? "outlined" : "filled"}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <PhoneIcon sx={{ color: colors.grey[300] }} />
-                    </InputAdornment>
-                  ),
-                  readOnly: !editMode,
-                }}
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiOutlinedInput-root": {
-                    "& fieldset": {
-                      borderColor: colors.grey[400],
-                    },
-                    "&:hover fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                    "&.Mui-focused fieldset": {
-                      borderColor: colors.greenAccent[500],
-                    },
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[500],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[500],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Role"
-                value={profileData.role}
-                InputProps={{ readOnly: true }}
-                variant="filled"
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[500],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[500],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-          </Grid>
-        </TabPanel>
-
-        {/* Security Tab */}
-        <TabPanel value={activeTab} index={1}>
-          <Box>
-            <Typography
-              variant="h6"
-              gutterBottom
-              sx={{
-                color: colors.grey[100],
-                fontWeight: 600,
-                mb: 3,
-              }}
-            >
-              Password & Security
-            </Typography>
-            <Box
-              display="flex"
-              flexDirection={isMobile ? "column" : "row"}
-              gap={2}
-              mb={4}
-            >
-              <Button
-                variant="contained"
-                onClick={() => setPasswordDialog(true)}
-                startIcon={<SecurityIcon />}
-                sx={{
-                  backgroundColor: colors.greenAccent[500],
-                  color: colors.grey[900],
-                  fontWeight: 600,
-                  px: 3,
-                  py: 1.5,
-                  borderRadius: 2,
-                  boxShadow:
-                    theme.palette.mode === "dark"
-                      ? "0 4px 12px rgba(0,0,0,0.3)"
-                      : "0 4px 12px rgba(0,0,0,0.15)",
-                  transition: "all 0.2s ease-in-out",
-                  "&:hover": {
-                    backgroundColor: colors.greenAccent[400],
-                    transform: "translateY(-1px)",
-                    boxShadow:
-                      theme.palette.mode === "dark"
-                        ? "0 6px 20px rgba(0,0,0,0.4)"
-                        : "0 6px 20px rgba(0,0,0,0.2)",
-                  },
-                  width: isMobile ? "100%" : "auto",
-                }}
-              >
-                Change Password
-              </Button>
+        <Box sx={{ p: { xs: 2, md: 3 } }}>
+          {selectedTab === "Profile" && (
+            <Box component="form" onSubmit={handleProfileSave}>
+              <Stack spacing={2.5}>
+                <Typography variant="h6" fontWeight={700}>Profile information</Typography>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} md={6}>
+                    <TextField fullWidth required label="Full name" value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <TextField fullWidth required type="email" label="Email" value={profile.email} onChange={(event) => setProfile((current) => ({ ...current, email: event.target.value }))} />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <TextField fullWidth label="Phone" value={profile.phone} onChange={(event) => setProfile((current) => ({ ...current, phone: event.target.value }))} />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Stack direction="row" spacing={2} alignItems="center">
+                      <Avatar src={profile.avatar || undefined} sx={{ width: 58, height: 58 }}>
+                        {profile.name?.charAt(0)?.toUpperCase() || "E"}
+                      </Avatar>
+                      <Button component="label" variant="outlined">
+                        Upload profile picture
+                        <input
+                          hidden
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={(event) =>
+                            handleImageUpload(event, "avatar", setProfile)
+                          }
+                        />
+                      </Button>
+                    </Stack>
+                  </Grid>
+                  {isHeadteacher && (
+                    <Grid item xs={12}>
+                      <Stack
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={2}
+                        alignItems={{ sm: "center" }}
+                      >
+                        {profile.signature ? (
+                          <Box
+                            component="img"
+                            src={profile.signature}
+                            alt="Headteacher signature preview"
+                            sx={{
+                              width: 180,
+                              height: 70,
+                              objectFit: "contain",
+                              border: 1,
+                              borderColor: "divider",
+                              borderRadius: 1,
+                              p: 1,
+                            }}
+                          />
+                        ) : (
+                          <Box
+                            sx={{
+                              width: 180,
+                              height: 70,
+                              border: 1,
+                              borderColor: "divider",
+                              borderRadius: 1,
+                              display: "grid",
+                              placeItems: "center",
+                              color: "text.secondary",
+                            }}
+                          >
+                            Signature preview
+                          </Box>
+                        )}
+                        <Box>
+                          <Button component="label" variant="outlined">
+                            Upload Headteacher Signature
+                            <input
+                              hidden
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              onChange={(event) =>
+                                handleImageUpload(event, "signature", setProfile)
+                              }
+                            />
+                          </Button>
+                          <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
+                            Used on issued O-Level and A-Level report cards.
+                          </Typography>
+                        </Box>
+                      </Stack>
+                    </Grid>
+                  )}
+                </Grid>
+                <Box><Button type="submit" variant="contained" disabled={saving}>{saving ? "Saving..." : "Save Profile"}</Button></Box>
+              </Stack>
             </Box>
+          )}
 
-            <Divider
-              sx={{
-                my: 4,
-                borderColor: colors.grey[700],
-                borderWidth: "1px",
-              }}
-            />
-
-            <Typography
-              variant="h6"
-              gutterBottom
-              sx={{
-                color: colors.grey[100],
-                fontWeight: 600,
-                mb: 3,
-              }}
-            >
-              Two-Factor Authentication
-            </Typography>
-            <Box
-              sx={{
-                p: 3,
-                backgroundColor: colors.primary[500],
-                borderRadius: 2,
-                border: `1px solid ${colors.grey[700]}`,
-              }}
-            >
-              <Box
-                display="flex"
-                flexDirection={isMobile ? "column" : "row"}
-                alignItems={isMobile ? "flex-start" : "center"}
-                gap={3}
-              >
-                <Box display="flex" alignItems="center" gap={2}>
-                  <Box
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: "50%",
-                      backgroundColor: colors.redAccent[500],
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <SecurityIcon sx={{ color: "white", fontSize: "1.5rem" }} />
-                  </Box>
-                  <Box>
-                    <Typography
-                      variant="subtitle1"
-                      sx={{
-                        color: colors.grey[100],
-                        fontWeight: 600,
-                        mb: 0.5,
-                      }}
-                    >
-                      Two-Factor Authentication
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{ color: colors.grey[400] }}
-                    >
-                      Add an extra layer of security to your account
-                    </Typography>
-                  </Box>
-                </Box>
-                <Box
-                  display="flex"
-                  alignItems="center"
-                  gap={2}
-                  sx={{ ml: isMobile ? 0 : "auto", mt: isMobile ? 2 : 0 }}
-                >
-                  <Chip
-                    label="Disabled"
-                    color="error"
-                    variant="filled"
-                    sx={{
-                      fontWeight: 600,
-                      fontSize: "0.75rem",
-                      height: 28,
-                    }}
-                  />
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    sx={{
-                      color: colors.greenAccent[400],
-                      borderColor: colors.greenAccent[400],
-                      fontWeight: 600,
-                      px: 3,
-                      py: 1,
-                      borderRadius: 2,
-                      transition: "all 0.2s ease-in-out",
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[500],
-                        borderColor: colors.greenAccent[300],
-                        color: colors.grey[900],
-                      },
-                      width: isMobile ? "100%" : "auto",
-                    }}
-                  >
-                    Enable 2FA
-                  </Button>
-                </Box>
+          {selectedTab === "Security" && (
+            <Stack spacing={3}>
+              <Box component="form" onSubmit={handlePasswordSave}>
+                <Stack spacing={2}>
+                  <Typography variant="h6" fontWeight={700}>Change password</Typography>
+                  <TextField required type="password" label="Current password" value={password.currentPassword} onChange={(event) => setPassword((current) => ({ ...current, currentPassword: event.target.value }))} />
+                  <TextField required type="password" label="New password" value={password.newPassword} onChange={(event) => setPassword((current) => ({ ...current, newPassword: event.target.value }))} inputProps={{ minLength: 8 }} />
+                  <TextField required type="password" label="Confirm new password" value={password.confirmPassword} onChange={(event) => setPassword((current) => ({ ...current, confirmPassword: event.target.value }))} inputProps={{ minLength: 8 }} />
+                  <Box><Button type="submit" variant="contained" disabled={saving}>{saving ? "Updating..." : "Update Password"}</Button></Box>
+                </Stack>
               </Box>
-            </Box>
-          </Box>
-        </TabPanel>
-
-        {/* School Tab */}
-        <TabPanel value={activeTab} index={2}>
-          <Grid container spacing={3}>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="School Name"
-                value={profileData.schoolName}
-                variant="filled"
-                InputProps={{
-                  readOnly: true,
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SchoolIcon sx={{ color: colors.grey[300] }} />
-                    </InputAdornment>
-                  ),
-                }}
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[300],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[300],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="School ID"
-                value="SCH-2024-001"
-                InputProps={{ readOnly: true }}
-                variant="filled"
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[300],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[300],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-            <Grid item xs={12}>
-              <TextField
-                fullWidth
-                label="Address"
-                value="123 Education Street, Academic City, AC 12345"
-                variant="filled"
-                InputProps={{
-                  readOnly: true,
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <LocationIcon sx={{ color: colors.grey[300] }} />
-                    </InputAdornment>
-                  ),
-                }}
-                sx={{
-                  "& .MuiInputBase-root": {
-                    backgroundColor: colors.primary[400],
-                    color: colors.grey[100],
-                  },
-                  "& .MuiInputLabel-root": {
-                    color: colors.grey[300],
-                  },
-                  "& .MuiFilledInput-root": {
-                    backgroundColor: colors.primary[400],
-                    "&:hover": {
-                      backgroundColor: colors.primary[300],
-                    },
-                    "&.Mui-focused": {
-                      backgroundColor: colors.primary[300],
-                    },
-                  },
-                }}
-              />
-            </Grid>
-          </Grid>
-        </TabPanel>
-
-        {/* Preferences Tab */}
-        <TabPanel value={activeTab} index={3}>
-          <Box>
-            <Typography
-              variant="h6"
-              gutterBottom
-              sx={{
-                color: colors.grey[100],
-                fontWeight: 600,
-                mb: 4,
-              }}
-            >
-              Application Preferences
-            </Typography>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: isMobile
-                  ? "1fr"
-                  : "repeat(auto-fit, minmax(300px, 1fr))",
-                gap: 3,
-              }}
-            >
-              <Box
-                sx={{
-                  p: 3,
-                  backgroundColor: colors.primary[500],
-                  borderRadius: 2,
-                  border: `1px solid ${colors.grey[700]}`,
-                  transition: "all 0.2s ease-in-out",
-                  "&:hover": {
-                    backgroundColor: colors.primary[400],
-                    borderColor: colors.grey[600],
-                  },
-                }}
-              >
-                <Typography
-                  variant="subtitle1"
-                  sx={{
-                    color: colors.grey[100],
-                    fontWeight: 600,
-                    mb: 3,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1,
-                  }}
-                >
-                  <SettingsIcon sx={{ fontSize: "1.25rem" }} />
-                  Interface Settings
-                </Typography>
-                <Box display="flex" flexDirection="column" gap={3}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={preferences.darkMode}
-                        onChange={(e) => {
-                          colorMode.toggleColorMode();
-                          handlePreferenceChange("darkMode", e.target.checked);
-                        }}
-                        sx={{
-                          "& .MuiSwitch-switchBase.Mui-checked": {
-                            color: colors.greenAccent[500],
-                            "&:hover": {
-                              backgroundColor: colors.greenAccent[500] + "20",
-                            },
-                          },
-                          "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track":
-                            {
-                              backgroundColor: colors.greenAccent[500],
-                            },
-                          "& .MuiSwitch-track": {
-                            backgroundColor: colors.grey[600],
-                          },
-                        }}
-                      />
-                    }
-                    label="Dark Mode"
-                    sx={{
-                      "& .MuiFormControlLabel-label": {
-                        color: colors.grey[100],
-                        fontWeight: 500,
-                      },
-                      margin: 0,
-                    }}
+              <Divider />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={preferences.twoFactorEnabled}
+                    disabled={saving || loadingSettings}
+                    onChange={(event) => beginTwoFactorUpdate(event.target.checked)}
                   />
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: colors.grey[400],
-                      ml: 4,
-                      mt: -2,
-                    }}
-                  >
-                    Toggle between light and dark themes
-                  </Typography>
-                </Box>
-              </Box>
+                }
+                label="Two-factor authentication"
+              />
+              <Alert severity="info">
+                Demo Mode: an OTP verification challenge is required before the account preference is saved. The displayed demo code is not delivered by SMS or email; production enforcement requires a server-side authenticator and delivery provider.
+              </Alert>
+            </Stack>
+          )}
 
-              <Box
-                sx={{
-                  p: 3,
-                  backgroundColor: colors.primary[500],
-                  borderRadius: 2,
-                  border: `1px solid ${colors.grey[700]}`,
-                  transition: "all 0.2s ease-in-out",
-                  "&:hover": {
-                    backgroundColor: colors.primary[400],
-                    borderColor: colors.grey[600],
-                  },
-                }}
-              >
-                <Typography
-                  variant="subtitle1"
-                  sx={{
-                    color: colors.grey[100],
-                    fontWeight: 600,
-                    mb: 3,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1,
-                  }}
-                >
-                  <NotificationsIcon sx={{ fontSize: "1.25rem" }} />
-                  Notification Settings
-                </Typography>
-                <Box display="flex" flexDirection="column" gap={3}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={preferences.emailNotifications}
-                        onChange={(e) =>
-                          handlePreferenceChange(
-                            "emailNotifications",
-                            e.target.checked,
-                          )
+          {selectedTab === "School Details" && isHeadteacher && (
+            <Box component="form" onSubmit={handleSchoolSave}>
+              <Stack spacing={2.5}>
+                <Typography variant="h6" fontWeight={700}>School profile</Typography>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} md={6}><TextField fullWidth required label="School name" value={schoolForm.name || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, name: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}><TextField fullWidth required label="School ID" value={schoolForm.schoolId || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, schoolId: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}><TextField fullWidth label="Address" value={schoolForm.address || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, address: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}><TextField fullWidth type="email" label="School email" value={schoolForm.email || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, email: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}><TextField fullWidth label="Tel" value={schoolForm.tel || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, tel: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}><TextField fullWidth required label="Default admission number prefix" value={schoolForm.admissionPrefix || ""} onChange={(event) => setSchoolForm((current) => ({ ...current, admissionPrefix: event.target.value }))} /></Grid>
+                  <Grid item xs={12} md={6}>
+                    <Button component="label" variant="outlined" fullWidth sx={{ height: 56 }}>
+                      Upload school logo
+                      <input
+                        hidden
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        onChange={(event) =>
+                          handleImageUpload(event, "logo", setSchoolForm)
                         }
-                        sx={{
-                          "& .MuiSwitch-switchBase.Mui-checked": {
-                            color: colors.greenAccent[500],
-                            "&:hover": {
-                              backgroundColor: colors.greenAccent[500] + "20",
-                            },
-                          },
-                          "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track":
-                            {
-                              backgroundColor: colors.greenAccent[500],
-                            },
-                          "& .MuiSwitch-track": {
-                            backgroundColor: colors.grey[600],
-                          },
-                        }}
                       />
-                    }
-                    label="Email Notifications"
-                    sx={{
-                      "& .MuiFormControlLabel-label": {
-                        color: colors.grey[100],
-                        fontWeight: 500,
-                      },
-                      margin: 0,
-                    }}
-                  />
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: colors.grey[400],
-                      ml: 4,
-                      mt: -2,
-                    }}
-                  >
-                    Receive notifications via email
-                  </Typography>
-
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={preferences.smsNotifications}
-                        onChange={(e) =>
-                          handlePreferenceChange(
-                            "smsNotifications",
-                            e.target.checked,
-                          )
-                        }
-                        sx={{
-                          "& .MuiSwitch-switchBase.Mui-checked": {
-                            color: colors.greenAccent[500],
-                            "&:hover": {
-                              backgroundColor: colors.greenAccent[500] + "20",
-                            },
-                          },
-                          "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track":
-                            {
-                              backgroundColor: colors.greenAccent[500],
-                            },
-                          "& .MuiSwitch-track": {
-                            backgroundColor: colors.grey[600],
-                          },
-                        }}
-                      />
-                    }
-                    label="SMS Notifications"
-                    sx={{
-                      "& .MuiFormControlLabel-label": {
-                        color: colors.grey[100],
-                        fontWeight: 500,
-                      },
-                      margin: 0,
-                    }}
-                  />
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: colors.grey[400],
-                      ml: 4,
-                      mt: -2,
-                    }}
-                  >
-                    Receive notifications via SMS
-                  </Typography>
-                </Box>
-              </Box>
+                    </Button>
+                  </Grid>
+                  {schoolForm.logo && (
+                    <Grid item xs={12} md={6}>
+                      <Stack direction="row" spacing={1.5} alignItems="center">
+                        <Avatar src={schoolForm.logo} variant="rounded" sx={{ width: 64, height: 64 }} />
+                        <Typography variant="body2" color="text.secondary">School logo preview</Typography>
+                      </Stack>
+                    </Grid>
+                  )}
+                </Grid>
+                <Box><Button type="submit" variant="contained" disabled={saving}>{saving ? "Saving..." : "Save School Details"}</Button></Box>
+              </Stack>
             </Box>
-          </Box>
-        </TabPanel>
+          )}
 
-        {/* Notifications Tab */}
-        <TabPanel value={activeTab} index={4}>
-          <Box>
-            <Typography variant="h6" gutterBottom>
-              Notification Settings
-            </Typography>
-            <List sx={{ backgroundColor: colors.primary[400] }}>
-              <ListItem>
-                <ListItemText
-                  primary="Student Registration"
-                  secondary="Get notified when new students register"
-                  sx={{
-                    "& .MuiListItemText-primary": {
-                      color: colors.grey[100],
-                    },
-                    "& .MuiListItemText-secondary": {
-                      color: colors.grey[300],
-                    },
-                  }}
+          {selectedTab === "Preferences & Notifications" && (
+            <Stack spacing={1}>
+              <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Preferences & notifications</Typography>
+              {[
+                ["emailNotifications", "Email notifications"],
+                ["smsNotifications", "SMS notifications"],
+                ["systemNotifications", "System alerts"],
+              ].map(([key, label]) => (
+                <FormControlLabel
+                  key={key}
+                  control={
+                    <Switch
+                      checked={preferences[key]}
+                      disabled={saving || loadingSettings}
+                      onChange={(event) => persistPreferences(
+                        { ...preferences, [key]: event.target.checked },
+                      )}
+                    />
+                  }
+                  label={label}
                 />
-                <Switch
-                  defaultChecked
-                  sx={{
-                    "& .MuiSwitch-switchBase.Mui-checked": {
-                      color: colors.greenAccent[500],
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[500] + "20",
-                      },
-                    },
-                    "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
-                      backgroundColor: colors.greenAccent[500],
-                    },
-                  }}
-                />
-              </ListItem>
-              <ListItem>
-                <ListItemText
-                  primary="System Updates"
-                  secondary="Receive notifications about system maintenance"
-                  sx={{
-                    "& .MuiListItemText-primary": {
-                      color: colors.grey[100],
-                    },
-                    "& .MuiListItemText-secondary": {
-                      color: colors.grey[300],
-                    },
-                  }}
-                />
-                <Switch
-                  defaultChecked
-                  sx={{
-                    "& .MuiSwitch-switchBase.Mui-checked": {
-                      color: colors.greenAccent[500],
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[500] + "20",
-                      },
-                    },
-                    "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
-                      backgroundColor: colors.greenAccent[500],
-                    },
-                  }}
-                />
-              </ListItem>
-              <ListItem>
-                <ListItemText
-                  primary="Security Alerts"
-                  secondary="Important security notifications"
-                  sx={{
-                    "& .MuiListItemText-primary": {
-                      color: colors.grey[100],
-                    },
-                    "& .MuiListItemText-secondary": {
-                      color: colors.grey[300],
-                    },
-                  }}
-                />
-                <Switch
-                  defaultChecked
-                  sx={{
-                    "& .MuiSwitch-switchBase.Mui-checked": {
-                      color: colors.greenAccent[500],
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[500] + "20",
-                      },
-                    },
-                    "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
-                      backgroundColor: colors.greenAccent[500],
-                    },
-                  }}
-                />
-              </ListItem>
-              <ListItem>
-                <ListItemText
-                  primary="Report Generation"
-                  secondary="Notifications when reports are ready"
-                  sx={{
-                    "& .MuiListItemText-primary": {
-                      color: colors.grey[100],
-                    },
-                    "& .MuiListItemText-secondary": {
-                      color: colors.grey[300],
-                    },
-                  }}
-                />
-                <Switch
-                  sx={{
-                    "& .MuiSwitch-switchBase.Mui-checked": {
-                      color: colors.greenAccent[500],
-                      "&:hover": {
-                        backgroundColor: colors.greenAccent[500] + "20",
-                      },
-                    },
-                    "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
-                      backgroundColor: colors.greenAccent[500],
-                    },
-                  }}
-                />
-              </ListItem>
-            </List>
-          </Box>
-        </TabPanel>
-
-        {/* Activity Tab */}
-        <TabPanel value={activeTab} index={5}>
-          <Box>
-            <Typography variant="h6" gutterBottom>
-              Recent Activity
-            </Typography>
-            <List sx={{ backgroundColor: colors.primary[400] }}>
-              {activityLog.map((activity) => (
-                <ListItem
-                  key={activity.id}
-                  divider
-                  sx={{
-                    borderBottomColor: colors.grey[700],
-                  }}
-                >
-                  <ListItemIcon>
-                    <HistoryIcon sx={{ color: colors.grey[300] }} />
-                  </ListItemIcon>
-                  <ListItemText
-                    primary={activity.action}
-                    secondary={`${activity.timestamp} • IP: ${activity.ip}`}
-                    sx={{
-                      "& .MuiListItemText-primary": {
-                        color: colors.grey[100],
-                      },
-                      "& .MuiListItemText-secondary": {
-                        color: colors.grey[300],
-                      },
-                    }}
-                  />
-                </ListItem>
               ))}
-            </List>
-          </Box>
-        </TabPanel>
-      </Paper>
+              <Alert severity="info" sx={{ mt: 1 }}>Preferences are saved to your account. Email and SMS delivery channel settings are not yet connected to a server.</Alert>
+            </Stack>
+          )}
 
-      {/* Password Change Dialog */}
+          {selectedTab === "Activity Logs" && isHeadteacher && (
+            <Stack spacing={2}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Typography variant="h6" fontWeight={700}>Account activity</Typography>
+                <Button
+                  onClick={async () => {
+                    try {
+                      await refreshActivityLogs();
+                    } catch (activityError) {
+                      setMessage({
+                        severity: "error",
+                        text: activityError.message || "Activity logs could not be refreshed.",
+                      });
+                    }
+                  }}
+                  disabled={loadingSettings}
+                >
+                  Refresh
+                </Button>
+              </Stack>
+              <TableContainer component={Card} variant="outlined">
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Timestamp</TableCell>
+                      <TableCell>Activity</TableCell>
+                      <TableCell>Person / Actor</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {activityLogs.map((entry, index) => (
+                      <TableRow key={entry.id || `${entry.timestamp}-${index}`}>
+                        <TableCell>
+                          {entry.timestamp
+                            ? new Date(entry.timestamp).toLocaleString()
+                            : "Timestamp unavailable"}
+                        </TableCell>
+                        <TableCell>{entry.action || "Activity"}</TableCell>
+                        <TableCell>{entry.actor || user?.name || "Account user"}</TableCell>
+                      </TableRow>
+                    ))}
+                    {!activityLogs.length && (
+                      <TableRow>
+                        <TableCell colSpan={3} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                          No account activity has been recorded yet.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Stack>
+          )}
+        </Box>
+      </Card>
       <Dialog
-        open={passwordDialog}
-        onClose={() => setPasswordDialog(false)}
-        maxWidth="sm"
-        fullWidth
-        fullScreen={isMobile}
-        sx={{
-          "& .MuiDialog-paper": {
-            backgroundColor: colors.primary[500],
-            color: colors.grey[100],
-          },
+        open={otpDialogOpen}
+        onClose={() => {
+          if (saving) return;
+          setOtpDialogOpen(false);
+          setPendingTwoFactor(null);
+          setOtpValue("");
         }}
+        fullWidth
+        maxWidth="xs"
       >
         <DialogTitle>
-          <Typography variant={isMobile ? "h6" : "h5"}>
-            Change Password
-          </Typography>
+          Verify to {pendingTwoFactor ? "enable" : "disable"} two-factor authentication
         </DialogTitle>
         <DialogContent>
-          <Box display="flex" flexDirection="column" gap={2} pt={1}>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="info">
+              Demo Mode: no SMS or email is sent. Enter this one-time code to confirm the preference.
+            </Alert>
+            <Box sx={{ textAlign: "center" }}>
+              <Typography variant="caption" color="text.secondary">
+                Demo verification code
+              </Typography>
+              <Typography
+                variant="h4"
+                fontWeight={900}
+                letterSpacing={5}
+                color="primary.main"
+              >
+                {demoOtp}
+              </Typography>
+            </Box>
             <TextField
+              autoFocus
               fullWidth
-              label="Current Password"
-              type={showPassword ? "text" : "password"}
-              value={passwordData.currentPassword}
-              onChange={(e) =>
-                setPasswordData((prev) => ({
-                  ...prev,
-                  currentPassword: e.target.value,
-                }))
+              label="One-time verification code"
+              value={otpValue}
+              onChange={(event) =>
+                setOtpValue(event.target.value.replace(/\D/g, "").slice(0, 6))
               }
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      onClick={() => setShowPassword(!showPassword)}
-                      edge="end"
-                      sx={{ color: colors.grey[300] }}
-                    >
-                      {showPassword ? (
-                        <VisibilityOffIcon />
-                      ) : (
-                        <VisibilityIcon />
-                      )}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                "& .MuiInputBase-root": {
-                  backgroundColor: colors.primary[400],
-                  color: colors.grey[100],
-                },
-                "& .MuiInputLabel-root": {
-                  color: colors.grey[300],
-                },
-                "& .MuiOutlinedInput-root": {
-                  "& fieldset": {
-                    borderColor: colors.grey[400],
-                  },
-                  "&:hover fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                  "&.Mui-focused fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                },
-              }}
+              inputProps={{ inputMode: "numeric", maxLength: 6 }}
             />
-            <TextField
-              fullWidth
-              label="New Password"
-              type={showPassword ? "text" : "password"}
-              value={passwordData.newPassword}
-              onChange={(e) =>
-                setPasswordData((prev) => ({
-                  ...prev,
-                  newPassword: e.target.value,
-                }))
-              }
-              sx={{
-                "& .MuiInputBase-root": {
-                  backgroundColor: colors.primary[400],
-                  color: colors.grey[100],
-                },
-                "& .MuiInputLabel-root": {
-                  color: colors.grey[300],
-                },
-                "& .MuiOutlinedInput-root": {
-                  "& fieldset": {
-                    borderColor: colors.grey[400],
-                  },
-                  "&:hover fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                  "&.Mui-focused fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                },
-              }}
-            />
-            <TextField
-              fullWidth
-              label="Confirm New Password"
-              type={showPassword ? "text" : "password"}
-              value={passwordData.confirmPassword}
-              onChange={(e) =>
-                setPasswordData((prev) => ({
-                  ...prev,
-                  confirmPassword: e.target.value,
-                }))
-              }
-              sx={{
-                "& .MuiInputBase-root": {
-                  backgroundColor: colors.primary[400],
-                  color: colors.grey[100],
-                },
-                "& .MuiInputLabel-root": {
-                  color: colors.grey[300],
-                },
-                "& .MuiOutlinedInput-root": {
-                  "& fieldset": {
-                    borderColor: colors.grey[400],
-                  },
-                  "&:hover fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                  "&.Mui-focused fieldset": {
-                    borderColor: colors.greenAccent[500],
-                  },
-                },
-              }}
-            />
-          </Box>
+            <Typography variant="caption" color="text.secondary">
+              The saved preference is synced to the account service. Enable server-generated OTP delivery and verification before production enforcement.
+            </Typography>
+          </Stack>
         </DialogContent>
-        <DialogActions sx={{ p: isMobile ? 2 : 3 }}>
+        <DialogActions sx={{ p: 2 }}>
           <Button
-            onClick={() => setPasswordDialog(false)}
-            sx={{
-              color: colors.grey[300],
-              "&:hover": {
-                backgroundColor: colors.primary[400],
-              },
+            onClick={() => {
+              setOtpDialogOpen(false);
+              setPendingTwoFactor(null);
+              setOtpValue("");
             }}
+            disabled={saving}
           >
             Cancel
           </Button>
           <Button
-            onClick={handlePasswordChange}
             variant="contained"
-            sx={{
-              backgroundColor: colors.greenAccent[500],
-              "&:hover": { backgroundColor: colors.greenAccent[600] },
-            }}
+            startIcon={<VerifiedUserOutlinedIcon />}
+            onClick={handleVerifyTwoFactor}
+            disabled={saving || otpValue.length !== 6}
           >
-            Change Password
+            {saving ? "Verifying..." : "Verify"}
           </Button>
         </DialogActions>
       </Dialog>

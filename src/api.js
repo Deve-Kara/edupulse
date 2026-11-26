@@ -7,6 +7,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "");
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  adapter: "fetch",
   headers: {
     "Content-Type": "application/json",
   },

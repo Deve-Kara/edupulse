@@ -17,8 +17,8 @@ import {
   Select,
   MenuItem,
   Grid,
-  // Card,
-  // CardContent,
+  Card,
+  CardContent,
   Chip,
   useMediaQuery,
 } from "@mui/material";
@@ -31,17 +31,22 @@ import { tokens } from "../../theme";
 import { AuthContext } from "../../context/AuthContext";
 import { apiRequest } from "../../api";
 import { DataGrid } from "@mui/x-data-grid";
+import Header from "../../components/Header";
+import { useSchool } from "../../context/SchoolContext";
 
 const Assignments = () => {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { user } = useContext(AuthContext);
+  const { subjects: configuredSubjects } = useSchool();
 
   // State Management
   const [assignments, setAssignments] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [openDialog, setOpenDialog] = useState(false);
+  const [subjectDialogOpen, setSubjectDialogOpen] = useState(false);
+  const [subjectForm, setSubjectForm] = useState({ name: "", code: "" });
   const [editingId, setEditingId] = useState(null);
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
@@ -50,9 +55,13 @@ const Assignments = () => {
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
   const availableSubjects =
-    subjects.length > 0
-      ? subjects.map((subject) => subject.name)
-      : ["Mathematics", "English", "Science"];
+    [...new Set([
+      ...configuredSubjects.map((subject) => subject.name),
+      ...subjects.map((subject) => subject.name),
+      ...(configuredSubjects.length || subjects.length
+        ? []
+        : ["Mathematics", "English", "Science"]),
+    ])];
 
   const [formData, setFormData] = useState({
     title: "",
@@ -84,7 +93,11 @@ const Assignments = () => {
       const res = await apiRequest.get(url);
       setAssignments(res.data.assignments || []);
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to fetch assignments");
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Failed to fetch assignments",
+      );
     }
   }, [user?.school_id, search, classFilter, subjectFilter]);
 
@@ -218,7 +231,11 @@ const Assignments = () => {
       setError("");
       await fetchAssignments();
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to save assignment");
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Failed to save assignment",
+      );
     } finally {
       setLoading(false);
     }
@@ -232,8 +249,32 @@ const Assignments = () => {
         setSuccess("Assignment deleted successfully!");
         fetchAssignments();
       } catch (err) {
-        setError(err.response?.data?.message || "Failed to delete assignment");
+        setError(
+          err.response?.data?.error ||
+            err.response?.data?.message ||
+            "Failed to delete assignment",
+        );
       }
+    }
+  };
+
+  const handleCreateSubject = async (event) => {
+    event.preventDefault();
+    try {
+      const response = await apiRequest.post(
+        "/api/subjects/add-subject",
+        subjectForm,
+      );
+      setSubjects((current) => [...current, response.data.subject]);
+      setSuccess(response.data.message || "Subject created successfully.");
+      setSubjectForm({ name: "", code: "" });
+      setSubjectDialogOpen(false);
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Failed to create subject.",
+      );
     }
   };
 
@@ -292,6 +333,25 @@ const Assignments = () => {
       align: "center",
     },
     {
+      field: "status",
+      headerName: "Status",
+      flex: 0.8,
+      minWidth: 100,
+      renderCell: (params) => {
+        const graded = String(params.row.status || "").toLowerCase() === "graded";
+        return (
+          <Chip
+            label={graded ? "Graded" : "Pending"}
+            size="small"
+            sx={{
+              bgcolor: graded ? "#dcfce7" : "#fef3c7",
+              color: graded ? "#166534" : "#92400e",
+            }}
+          />
+        );
+      },
+    },
+    {
       field: "actions",
       headerName: "Actions",
       flex: 1,
@@ -331,16 +391,11 @@ const Assignments = () => {
   }));
 
   return (
-    <Box m="20px">
-      {/* Header */}
-      <Box mb={3}>
-        <Typography variant="h3" fontWeight="bold" mb={1}>
-          Assignments
-        </Typography>
-        <Typography variant="h6" color="textSecondary">
-          Create and manage student assignments
-        </Typography>
-      </Box>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Header
+        title="Assignments"
+        subtitle="Create and manage student assignments"
+      />
 
       {/* Alerts */}
       {error && (
@@ -391,16 +446,34 @@ const Assignments = () => {
         </Box>
       )}
 
+      <Grid container spacing={3} sx={{ mb: 3 }}>
+        {[
+          { title: "Total Assignments", value: assignments.length, color: "#4f46e5", bg: "#eef2ff" },
+          { title: "Active Subjects", value: availableSubjects.length, color: "#0284c7", bg: "#ecfeff" },
+          { title: "Graded", value: assignments.filter((item) => item.status === "graded").length, color: "#16a34a", bg: "#f0fdf4" },
+          { title: "Overdue", value: assignments.filter((item) => isOverdue(item.dueDate)).length, color: "#ea580c", bg: "#fff7ed" },
+        ].map((item) => (
+          <Grid item xs={12} sm={6} md={3} key={item.title}>
+            <Card sx={{ borderRadius: 3 }}>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary">{item.title}</Typography>
+                <Typography variant="h4" sx={{ fontWeight: 800, color: item.color, mt: 0.5 }}>{item.value}</Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+
       {/* Controls */}
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
+      <Card sx={{ borderRadius: 3, p: { xs: 2, md: 3 }, mb: 3 }}>
+        <Box
+          sx={{
+            display: "flex",
+            gap: 2,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+        >
         <Button
           variant="contained"
           startIcon={<AddIcon />}
@@ -408,6 +481,12 @@ const Assignments = () => {
           color={theme.palette.mode === "dark" ? "primary" : "secondary"}
         >
           Create Assignment
+        </Button>
+        <Button
+          variant="outlined"
+          onClick={() => setSubjectDialogOpen(true)}
+        >
+          Add Subject
         </Button>
 
         {/* Search Box */}
@@ -465,22 +544,15 @@ const Assignments = () => {
                 {subject}
               </MenuItem>
             ))}
-            <MenuItem value="History">History</MenuItem>
-            <MenuItem value="Geography">Geography</MenuItem>
-            <MenuItem value="Biology">Biology</MenuItem>
-            <MenuItem value="Chemistry">Chemistry</MenuItem>
-            <MenuItem value="Physics">Physics</MenuItem>
-            <MenuItem value="Literature">Literature</MenuItem>
-            <MenuItem value="Other">Other</MenuItem>
           </Select>
         </FormControl>
-      </Box>
+        </Box>
+      </Card>
 
       {/* Data Grid */}
-      <Box
+      <Card
         sx={{
-          backgroundColor: colors.primary[400],
-          borderRadius: 1,
+          borderRadius: 3,
           overflow: "hidden",
           minHeight: 420,
           "& .MuiDataGrid-root": {
@@ -531,7 +603,7 @@ const Assignments = () => {
             },
           }}
         />
-      </Box>
+      </Card>
 
       {/* Create/Edit Dialog */}
       <Dialog
@@ -708,6 +780,52 @@ const Assignments = () => {
             {loading ? "Saving..." : editingId ? "Update" : "Create"}
           </Button>
         </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={subjectDialogOpen}
+        onClose={() => setSubjectDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <Box component="form" onSubmit={handleCreateSubject}>
+          <DialogTitle>Add Subject</DialogTitle>
+          <DialogContent>
+            <TextField
+              required
+              autoFocus
+              margin="dense"
+              label="Subject name"
+              fullWidth
+              value={subjectForm.name}
+              onChange={(event) =>
+                setSubjectForm((current) => ({
+                  ...current,
+                  name: event.target.value,
+                }))
+              }
+            />
+            <TextField
+              required
+              margin="dense"
+              label="Subject code"
+              fullWidth
+              value={subjectForm.code}
+              onChange={(event) =>
+                setSubjectForm((current) => ({
+                  ...current,
+                  code: event.target.value,
+                }))
+              }
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setSubjectDialogOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained">
+              Save subject
+            </Button>
+          </DialogActions>
+        </Box>
       </Dialog>
     </Box>
   );

@@ -133,10 +133,10 @@ export const themeSettings = (mode) => {
       ...(mode === "dark"
         ? {
             primary: {
-              main: colors.primary[500],
+              main: "#4f46e5",
             },
             secondary: {
-              main: colors.greenAccent[500],
+              main: "#0ea5e9",
             },
             neutral: {
               dark: colors.grey[700],
@@ -144,15 +144,16 @@ export const themeSettings = (mode) => {
               light: colors.grey[100],
             },
             background: {
-              default: colors.primary[500],
+              default: "#0f172a",
+              paper: "#111827",
             },
           }
         : {
             primary: {
-              main: colors.blueAccent[500],
+              main: "#4f46e5",
             },
             secondary: {
-              main: colors.greenAccent[500],
+              main: "#0ea5e9",
             },
             neutral: {
               dark: colors.grey[700],
@@ -160,37 +161,100 @@ export const themeSettings = (mode) => {
               light: colors.grey[100],
             },
             background: {
-              default: colors.primary[500],
+              default: "#f8fafc",
               paper: "#ffffff",
             },
+            text: {
+              primary: "#0f172a",
+              secondary: "#64748b",
+            },
+            divider: "#e2e8f0",
           }),
     },
     typography: {
-      fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
-      fontSize: 12,
+      fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
+      fontSize: 14,
       h1: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 40,
       },
       h2: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 32,
       },
       h3: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 24,
       },
       h4: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 20,
       },
       h5: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 16,
       },
       h6: {
-        fontFamily: ["Source Sans Pro", "sans-serif"].join(","),
+        fontFamily: ["Inter", "Source Sans Pro", "sans-serif"].join(","),
         fontSize: 14,
+      },
+    },
+    shape: {
+      borderRadius: 8,
+    },
+    components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          body: {
+            backgroundColor: "#f8fafc",
+          },
+        },
+      },
+      MuiCard: {
+        styleOverrides: {
+          root: {
+            borderRadius: 12,
+            border: "1px solid #e2e8f0",
+            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+          },
+        },
+      },
+      MuiPaper: {
+        styleOverrides: {
+          root: {
+            borderRadius: 12,
+            border: "1px solid #e2e8f0",
+            boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+          },
+        },
+      },
+      MuiButton: {
+        styleOverrides: {
+          root: {
+            borderRadius: 8,
+            textTransform: "none",
+            fontWeight: 600,
+          },
+        },
+      },
+      MuiTableHead: {
+        styleOverrides: {
+          root: {
+            backgroundColor: "#f1f5f9",
+            "& .MuiTableCell-head": {
+              color: "#475569",
+              fontWeight: 700,
+            },
+          },
+        },
+      },
+      MuiChip: {
+        styleOverrides: {
+          root: {
+            borderRadius: 6,
+            fontWeight: 500,
+          },
+        },
       },
     },
   };
@@ -203,9 +267,9 @@ export const ColorModeContext = createContext({
 
 export const useMode = () => {
   const [mode, setMode] = useState(() => {
-    // Load theme from sessionStorage, default to "dark"
+    // Load theme from sessionStorage, default to "light"
     const savedMode = sessionStorage.getItem("themeMode");
-    return savedMode || "dark";
+    return savedMode || "light";
   });
 
   const colorMode = useMemo(

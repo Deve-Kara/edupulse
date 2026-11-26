@@ -1,59 +1,288 @@
-import * as React from "react";
-import { useContext } from "react";
+import { useMemo, useState } from "react";
 import {
+  Alert,
+  Avatar,
   Box,
-  // InputBase,
-  IconButton,
   Button,
-  Typography,
-  useTheme,
-  // Dialog,
-  // DialogTitle,
-  // DialogContent,
-  // DialogActions,
-  TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Grid,
   Card,
   CardContent,
   Chip,
-  // useMediaQuery,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  Avatar,
+  Divider,
+  FormControl,
+  Grid,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
 } from "@mui/material";
-// import SearchIcon from "@mui/icons-material/Search";
-// import AddIcon from "@mui/icons-material/Add";
-// import EditIcon from "@mui/icons-material/Edit";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import CancelIcon from "@mui/icons-material/Cancel";
-import { tokens } from "../../theme";
-import { AuthContext } from "../../context/AuthContext";
-// import { apiRequest } from "../../api";
-// import { DataGrid } from "@mui/x-data-grid";
+import Header from "../../components/Header";
 import useAttendance from "../../hooks/useAttendance";
+import { useContext } from "react";
+import { AuthContext } from "../../context/AuthContext";
+
+const STATUS_SERIES = [
+  { key: "present", label: "Present", color: "#16a34a" },
+  { key: "absent", label: "Absent", color: "#dc2626" },
+  { key: "late", label: "Late", color: "#f59e0b" },
+];
+const EMPTY_LIST = [];
+
+const getStudentId = (student) =>
+  String(student?._id || student?.id || student?.userId || "");
+
+const getStudentClass = (student) => student?.classLevel || student?.class || "";
+
+const DonutChart = ({ records }) => {
+  const [activeStatus, setActiveStatus] = useState("");
+  const safeRecords = Array.isArray(records) ? records : [];
+  const counts = STATUS_SERIES.map((status) => ({
+    ...status,
+    count: safeRecords.filter(
+      (record) => String(record?.status || "").toLowerCase() === status.key,
+    ).length,
+  }));
+  const total = counts.reduce((sum, item) => sum + item.count, 0);
+  const circumference = 2 * Math.PI * 58;
+  const activeItem = counts.find((item) => item.key === activeStatus);
+  let offset = 0;
+
+  return (
+    <Stack spacing={2} alignItems="center">
+      <Tooltip
+        title={
+          activeItem
+            ? `${activeItem.label}: ${activeItem.count}`
+            : "Select a chart segment or legend item"
+        }
+      >
+        <Box sx={{ position: "relative", width: 220, height: 220 }}>
+          <svg
+            viewBox="0 0 160 160"
+            role="img"
+            aria-label="Attendance distribution by status"
+            style={{ width: "100%", height: "100%" }}
+          >
+            <circle
+              cx="80"
+              cy="80"
+              r="58"
+              fill="none"
+              stroke="#e2e8f0"
+              strokeWidth="24"
+            />
+            {total > 0 &&
+              counts.map((item) => {
+                if (!item.count) return null;
+                const segmentLength = (item.count / total) * circumference;
+                const segmentOffset = offset;
+                offset += segmentLength;
+                return (
+                  <circle
+                    key={item.key}
+                    cx="80"
+                    cy="80"
+                    r="58"
+                    fill="none"
+                    stroke={item.color}
+                    strokeWidth="24"
+                    strokeDasharray={`${segmentLength} ${circumference - segmentLength}`}
+                    strokeDashoffset={-segmentOffset}
+                    transform="rotate(-90 80 80)"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${item.label}: ${item.count}`}
+                    onMouseEnter={() => setActiveStatus(item.key)}
+                    onFocus={() => setActiveStatus(item.key)}
+                    onClick={() =>
+                      setActiveStatus((current) =>
+                        current === item.key ? "" : item.key,
+                      )
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setActiveStatus((current) =>
+                          current === item.key ? "" : item.key,
+                        );
+                      }
+                    }}
+                    style={{ cursor: "pointer", outline: "none" }}
+                  />
+                );
+              })}
+          </svg>
+          <Stack
+            spacing={0.25}
+            alignItems="center"
+            justifyContent="center"
+            sx={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+            }}
+          >
+            <Typography variant="h4" fontWeight={800}>
+              {activeItem?.count ?? total}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {activeItem?.label || "Marked"}
+            </Typography>
+          </Stack>
+        </Box>
+      </Tooltip>
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        flexWrap="wrap"
+        justifyContent="center"
+      >
+        {counts.map((item) => (
+          <Tooltip key={item.key} title={`${item.count} ${item.label.toLowerCase()} records`}>
+            <Button
+              size="small"
+              onMouseEnter={() => setActiveStatus(item.key)}
+              onMouseLeave={() => setActiveStatus("")}
+              onClick={() =>
+                setActiveStatus((current) =>
+                  current === item.key ? "" : item.key,
+                )
+              }
+              aria-pressed={activeStatus === item.key}
+              sx={{
+                color: "text.primary",
+                textTransform: "none",
+                borderRadius: 2,
+                bgcolor:
+                  activeStatus === item.key ? "action.selected" : "transparent",
+              }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: "50%",
+                  bgcolor: item.color,
+                  mr: 0.75,
+                }}
+              />
+              {item.label} ({item.count})
+            </Button>
+          </Tooltip>
+        ))}
+      </Stack>
+    </Stack>
+  );
+};
+
+const ClassAttendanceChart = ({ stats }) => {
+  const [activeClass, setActiveClass] = useState("");
+  const safeStats = Array.isArray(stats) ? stats : EMPTY_LIST;
+  const activeItem = safeStats.find((item) => item.name === activeClass);
+  const chartHeight = Math.max(100, safeStats.length * 42);
+
+  return (
+    <Tooltip
+      title={
+        activeItem
+          ? activeItem.percentage === null
+            ? `${activeItem.name}: no roster`
+            : `${activeItem.name}: ${activeItem.present} of ${activeItem.total} present`
+          : "Hover over a class bar for its attendance details"
+      }
+    >
+      <Box sx={{ width: "100%", overflowX: "auto" }}>
+        <svg
+          viewBox={`0 0 360 ${chartHeight}`}
+          width="100%"
+          height={chartHeight}
+          role="img"
+          aria-label="Attendance percentage by class"
+          preserveAspectRatio="xMinYMin meet"
+        >
+          {safeStats.map((item, index) => {
+            const y = index * 42 + 7;
+            const percentage = Math.max(0, Math.min(100, item.percentage || 0));
+            const barWidth = percentage * 2.15;
+            return (
+              <g
+                key={item.name}
+                role="img"
+                tabIndex={0}
+                aria-label={
+                  item.percentage === null
+                    ? `${item.name}: no roster`
+                    : `${item.name}: ${percentage.toFixed(1)} percent attendance`
+                }
+                onMouseEnter={() => setActiveClass(item.name)}
+                onFocus={() => setActiveClass(item.name)}
+                onMouseLeave={() => setActiveClass("")}
+                onBlur={() => setActiveClass("")}
+              >
+                <title>
+                  {item.percentage === null
+                    ? `${item.name}: no roster`
+                    : `${item.name}: ${item.present} of ${item.total} present`}
+                </title>
+                <text x="0" y={y + 13} fontSize="12" fill="#475569">
+                  {String(item.name).slice(0, 9)}
+                </text>
+                <rect
+                  x="70"
+                  y={y}
+                  width="215"
+                  height="16"
+                  rx="8"
+                  fill="#e2e8f0"
+                />
+                <rect
+                  x="70"
+                  y={y}
+                  width={barWidth}
+                  height="16"
+                  rx="8"
+                  fill={activeClass === item.name ? "#312e81" : "#4f46e5"}
+                />
+                <text
+                  x="296"
+                  y={y + 13}
+                  fontSize="12"
+                  fill="#475569"
+                  textAnchor="start"
+                >
+                  {item.percentage === null
+                    ? "-"
+                    : `${item.percentage.toFixed(0)}%`}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </Box>
+    </Tooltip>
+  );
+};
 
 const Attendance = () => {
-  const theme = useTheme();
-  const colors = tokens(theme.palette.mode);
-  // const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { user } = useContext(AuthContext);
-
   const {
     attendanceRecords,
     students,
+    schoolStudents,
+    classes,
+    streamOptions,
     selectedDate,
     setSelectedDate,
     selectedClass,
     setSelectedClass,
+    selectedStream,
+    setSelectedStream,
+    academicYear,
+    currentTerm,
     error,
     setError,
     success,
@@ -61,337 +290,328 @@ const Attendance = () => {
     attendanceData,
     handleAttendanceChange,
     handleSaveAttendance,
+    saving,
   } = useAttendance(user);
 
-  // Get attendance status color
-  const getStatusColor = (status) => {
-    switch (status) {
-      case "present":
-        return "success";
-      case "absent":
-        return "error";
-      case "late":
-        return "warning";
-      default:
-        return "default";
-    }
-  };
+  const safeRecords = Array.isArray(attendanceRecords)
+    ? attendanceRecords
+    : EMPTY_LIST;
+  const safeStudents = Array.isArray(students) ? students : EMPTY_LIST;
+  const safeSchoolStudents = Array.isArray(schoolStudents)
+    ? schoolStudents
+    : EMPTY_LIST;
+  const safeClasses = Array.isArray(classes) ? classes : EMPTY_LIST;
+  const safeAttendanceData =
+    attendanceData && typeof attendanceData === "object" ? attendanceData : {};
 
-  // Get attendance status icon
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case "present":
-        return <CheckCircleIcon />;
-      case "absent":
-        return <CancelIcon />;
-      default:
-        return null;
-    }
-  };
+  const rosterById = useMemo(() => {
+    const roster = new Map();
+    [...safeSchoolStudents, ...safeStudents].forEach((student) => {
+      const id = getStudentId(student);
+      if (id) roster.set(id, student);
+    });
+    return roster;
+  }, [safeSchoolStudents, safeStudents]);
+
+  const attendanceByStudent = useMemo(() => {
+    const recordsByStudent = new Map();
+    safeRecords.forEach((record) => {
+      const studentId = String(
+        record?.studentId || record?.student?._id || record?.student || "",
+      );
+      if (studentId) {
+        recordsByStudent.set(
+          studentId,
+          String(record?.status || "").toLowerCase(),
+        );
+      }
+    });
+    return recordsByStudent;
+  }, [safeRecords]);
+
+  const classStats = useMemo(
+    () =>
+      safeClasses.map((schoolClass) => {
+        const enrolledStudents = [...rosterById.values()].filter(
+          (student) =>
+            String(getStudentClass(student)).toLowerCase() ===
+            String(schoolClass?.name || "").toLowerCase(),
+        );
+        const present = enrolledStudents.filter(
+          (student) =>
+            attendanceByStudent.get(getStudentId(student)) === "present",
+        ).length;
+        const percentage = enrolledStudents.length
+          ? (present / enrolledStudents.length) * 100
+          : null;
+        return {
+          name: schoolClass?.name || "Class",
+          present,
+          total: enrolledStudents.length,
+          percentage,
+        };
+      }),
+    [safeClasses, rosterById, attendanceByStudent],
+  );
+
+  const selectedStatus = (student) =>
+    safeAttendanceData[getStudentId(student)] || "present";
 
   return (
-    <Box m="20px">
-      {/* Header */}
-      <Box mb={3}>
-        <Typography variant="h3" fontWeight="bold" mb={1}>
-          Attendance Management
-        </Typography>
-        <Typography variant="h6" color="textSecondary">
-          Mark and manage student attendance
-        </Typography>
-      </Box>
+    <Box sx={{ p: { xs: 2, md: 3 }, overflowX: "hidden" }}>
+      <Header
+        title="Attendance Management"
+        subtitle="Register attendance and review class-by-class participation."
+      />
 
-      {/* Alerts */}
       {error && (
-        <Box
-          sx={{
-            backgroundColor: colors.redAccent[800],
-            color: colors.redAccent[100],
-            p: 2,
-            borderRadius: 1,
-            mb: 2,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <Typography>{error}</Typography>
-          <IconButton
-            size="small"
-            onClick={() => setError("")}
-            sx={{ color: colors.redAccent[100] }}
-          >
-            ×
-          </IconButton>
-        </Box>
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+          {error}
+        </Alert>
       )}
-
       {success && (
-        <Box
-          sx={{
-            backgroundColor: colors.greenAccent[800],
-            color: colors.greenAccent[100],
-            p: 2,
-            borderRadius: 1,
-            mb: 2,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <Typography>{success}</Typography>
-          <IconButton
-            size="small"
-            onClick={() => setSuccess("")}
-            sx={{ color: colors.greenAccent[100] }}
-          >
-            ×
-          </IconButton>
-        </Box>
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess("")}>
+          {success}
+        </Alert>
       )}
 
-      {/* Controls */}
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
-        {/* Date Picker */}
-        <TextField
-          type="date"
-          label="Select Date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          size="small"
-          sx={{ minWidth: 150 }}
-        />
+      <Grid container spacing={3}>
+        <Grid item xs={12} lg={7}>
+          <Card sx={{ borderRadius: 3, height: "100%" }}>
+            <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+              <Stack spacing={2.5}>
+                <Box>
+                  <Typography variant="h6" fontWeight={700}>
+                    Register New Attendance
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Choose a class and mark each student for the selected date.
+                  </Typography>
+                </Box>
 
-        {/* Class Filter */}
-        <FormControl size="small" sx={{ minWidth: 120 }}>
-          <InputLabel>Class</InputLabel>
-          <Select
-            value={selectedClass}
-            label="Class"
-            onChange={(e) => setSelectedClass(e.target.value)}
-          >
-            <MenuItem value="">Select Class</MenuItem>
-            <MenuItem value="S1">S1</MenuItem>
-            <MenuItem value="S2">S2</MenuItem>
-            <MenuItem value="S3">S3</MenuItem>
-            <MenuItem value="S4">S4</MenuItem>
-            <MenuItem value="S5">S5</MenuItem>
-            <MenuItem value="S6">S6</MenuItem>
-          </Select>
-        </FormControl>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      fullWidth
+                      type="date"
+                      label="Date"
+                      value={selectedDate}
+                      onChange={(event) => setSelectedDate(event.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      fullWidth
+                      label="Academic Year"
+                      value={academicYear || ""}
+                      InputProps={{ readOnly: true }}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      fullWidth
+                      label="Term"
+                      value={currentTerm || ""}
+                      InputProps={{ readOnly: true }}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <FormControl fullWidth>
+                      <InputLabel id="attendance-class-label">Class</InputLabel>
+                      <Select
+                        labelId="attendance-class-label"
+                        label="Class"
+                        value={selectedClass}
+                        onChange={(event) =>
+                          setSelectedClass(event.target.value)
+                        }
+                      >
+                        <MenuItem value="">Select class</MenuItem>
+                        {safeClasses.map((schoolClass) => (
+                          <MenuItem
+                            key={schoolClass.id || schoolClass.name}
+                            value={schoolClass.name}
+                          >
+                            {schoolClass.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <FormControl fullWidth disabled={!selectedClass}>
+                      <InputLabel id="attendance-stream-label">Stream</InputLabel>
+                      <Select
+                        labelId="attendance-stream-label"
+                        label="Stream"
+                        value={selectedStream}
+                        onChange={(event) =>
+                          setSelectedStream(event.target.value)
+                        }
+                      >
+                        <MenuItem value="">All streams</MenuItem>
+                        {streamOptions.map((stream) => (
+                          <MenuItem key={stream} value={stream}>
+                            {stream}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                </Grid>
 
-        {/* Save Button */}
-        {selectedClass && (
-          <Button
-            variant="contained"
-            onClick={handleSaveAttendance}
-            color={theme.palette.mode === "dark" ? "primary" : "secondary"}
-          >
-            Save Attendance
-          </Button>
-        )}
-      </Box>
+                <Divider />
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                >
+                  <Typography variant="subtitle1" fontWeight={700}>
+                    Student roll-call
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={`${safeStudents.length} students`}
+                    color="primary"
+                    variant="outlined"
+                  />
+                </Stack>
 
-      {/* Attendance Table */}
-      {selectedClass && students.length > 0 && (
-        <Card sx={{ backgroundColor: colors.primary[400] }}>
-          <CardContent>
-            <Typography variant="h6" mb={2}>
-              Attendance for {selectedClass} -{" "}
-              {new Date(selectedDate).toLocaleDateString()}
-            </Typography>
-
-            <TableContainer
-              component={Paper}
-              sx={{ backgroundColor: colors.primary[500] }}
-            >
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell
-                      sx={{ color: colors.grey[100], fontWeight: "bold" }}
-                    >
-                      Student
-                    </TableCell>
-                    <TableCell
-                      sx={{ color: colors.grey[100], fontWeight: "bold" }}
-                    >
-                      Admission No
-                    </TableCell>
-                    <TableCell
-                      sx={{ color: colors.grey[100], fontWeight: "bold" }}
-                    >
-                      Status
-                    </TableCell>
-                    <TableCell
-                      sx={{ color: colors.grey[100], fontWeight: "bold" }}
-                    >
-                      Actions
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {students.map((student) => (
-                    <TableRow key={student._id}>
-                      <TableCell sx={{ color: colors.grey[100] }}>
-                        <Box display="flex" alignItems="center" gap={1}>
-                          <Avatar sx={{ width: 32, height: 32 }}>
+                {!selectedClass ? (
+                  <Alert severity="info">Select a class to load its students.</Alert>
+                ) : safeStudents.length === 0 ? (
+                  <Alert severity="info">
+                    No students are available for this class and stream.
+                  </Alert>
+                ) : (
+                  <Stack spacing={1}>
+                    {safeStudents.map((student) => {
+                      const status = selectedStatus(student);
+                      const studentId = getStudentId(student);
+                      return (
+                        <Stack
+                          key={studentId}
+                          direction={{ xs: "column", sm: "row" }}
+                          spacing={1.5}
+                          alignItems={{ sm: "center" }}
+                          sx={{
+                            p: 1.25,
+                            border: "1px solid",
+                            borderColor: "divider",
+                            borderRadius: 2,
+                          }}
+                        >
+                          <Avatar
+                            src={student.photo || undefined}
+                            alt={student.name || "Student"}
+                            sx={{ width: 36, height: 36 }}
+                          >
                             {student.name?.charAt(0)?.toUpperCase()}
                           </Avatar>
-                          <Typography>{student.name}</Typography>
-                        </Box>
-                      </TableCell>
-                      <TableCell sx={{ color: colors.grey[100] }}>
-                        {student.admissionNumber}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={attendanceData[student._id] || "present"}
-                          color={getStatusColor(
-                            attendanceData[student._id] || "present",
-                          )}
-                          size="small"
-                          icon={getStatusIcon(
-                            attendanceData[student._id] || "present",
-                          )}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Box display="flex" gap={1}>
-                          <Button
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Typography fontWeight={600} noWrap>
+                              {student.name || "Unnamed student"}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {student.admissionNumber || "No admission number"}
+                            </Typography>
+                          </Box>
+                          <Chip
                             size="small"
-                            variant={
-                              attendanceData[student._id] === "present"
-                                ? "contained"
-                                : "outlined"
+                            label={status.charAt(0).toUpperCase() + status.slice(1)}
+                            color={
+                              status === "present"
+                                ? "success"
+                                : status === "absent"
+                                  ? "error"
+                                  : status === "late"
+                                    ? "warning"
+                                    : "default"
                             }
-                            color="success"
-                            onClick={() =>
-                              handleAttendanceChange(student._id, "present")
-                            }
-                          >
-                            Present
-                          </Button>
-                          <Button
-                            size="small"
-                            variant={
-                              attendanceData[student._id] === "absent"
-                                ? "contained"
-                                : "outlined"
-                            }
-                            color="error"
-                            onClick={() =>
-                              handleAttendanceChange(student._id, "absent")
-                            }
-                          >
-                            Absent
-                          </Button>
-                          <Button
-                            size="small"
-                            variant={
-                              attendanceData[student._id] === "late"
-                                ? "contained"
-                                : "outlined"
-                            }
-                            color="warning"
-                            onClick={() =>
-                              handleAttendanceChange(student._id, "late")
-                            }
-                          >
-                            Late
-                          </Button>
-                        </Box>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </CardContent>
-        </Card>
-      )}
+                          />
+                          <Stack direction="row" spacing={0.75}>
+                            {STATUS_SERIES.map((item) => (
+                              <Button
+                                key={item.key}
+                                size="small"
+                                variant={
+                                  status === item.key ? "contained" : "outlined"
+                                }
+                                color={
+                                  item.key === "present"
+                                    ? "success"
+                                    : item.key === "absent"
+                                      ? "error"
+                                      : "warning"
+                                }
+                                onClick={() =>
+                                  handleAttendanceChange(studentId, item.key)
+                                }
+                              >
+                                {item.label}
+                              </Button>
+                            ))}
+                          </Stack>
+                        </Stack>
+                      );
+                    })}
+                  </Stack>
+                )}
 
-      {/* No Class Selected Message */}
-      {!selectedClass && (
-        <Card
-          sx={{
-            backgroundColor: colors.primary[500],
-            p: 4,
-            textAlign: "center",
-          }}
-        >
-          <Typography variant="h6" color="textSecondary">
-            Please select a class to mark attendance
-          </Typography>
-        </Card>
-      )}
-
-      {/* Attendance Summary */}
-      {attendanceRecords.length > 0 && (
-        <Box mt={3}>
-          <Card sx={{ backgroundColor: colors.primary[400] }}>
-            <CardContent>
-              <Typography variant="h6" mb={2}>
-                Attendance Summary -{" "}
-                {new Date(selectedDate).toLocaleDateString()}
-              </Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={6} sm={3}>
-                  <Box textAlign="center">
-                    <Typography variant="h4" color={colors.greenAccent[400]}>
-                      {
-                        attendanceRecords.filter((r) => r.status === "present")
-                          .length
-                      }
-                    </Typography>
-                    <Typography color="textSecondary">Present</Typography>
-                  </Box>
-                </Grid>
-                <Grid item xs={6} sm={3}>
-                  <Box textAlign="center">
-                    <Typography variant="h4" color={colors.redAccent[400]}>
-                      {
-                        attendanceRecords.filter((r) => r.status === "absent")
-                          .length
-                      }
-                    </Typography>
-                    <Typography color="textSecondary">Absent</Typography>
-                  </Box>
-                </Grid>
-                <Grid item xs={6} sm={3}>
-                  <Box textAlign="center">
-                    <Typography variant="h4" color={colors.yellowAccent[400]}>
-                      {
-                        attendanceRecords.filter((r) => r.status === "late")
-                          .length
-                      }
-                    </Typography>
-                    <Typography color="textSecondary">Late</Typography>
-                  </Box>
-                </Grid>
-                <Grid item xs={6} sm={3}>
-                  <Box textAlign="center">
-                    <Typography variant="h4" color={colors.blueAccent[400]}>
-                      {students.length}
-                    </Typography>
-                    <Typography color="textSecondary">
-                      Total Students
-                    </Typography>
-                  </Box>
-                </Grid>
-              </Grid>
+                <Button
+                  variant="contained"
+                  onClick={handleSaveAttendance}
+                  disabled={!selectedClass || !safeStudents.length || saving}
+                  sx={{ alignSelf: { sm: "flex-end" } }}
+                >
+                  {saving ? "Saving..." : "Save Attendance"}
+                </Button>
+              </Stack>
             </CardContent>
           </Card>
-        </Box>
-      )}
+        </Grid>
+
+        <Grid item xs={12} lg={5}>
+          <Card sx={{ borderRadius: 3, height: "100%" }}>
+            <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+              <Stack spacing={2.5}>
+                <Box>
+                  <Typography variant="h6" fontWeight={700}>
+                    Attendance Summary
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    All available classes · {selectedDate}
+                  </Typography>
+                </Box>
+
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+                    Distribution by status
+                  </Typography>
+                  <DonutChart records={safeRecords} />
+                </Box>
+
+                <Divider />
+
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 2 }}>
+                    Attendance by class
+                  </Typography>
+                  {classStats.length ? (
+                    <ClassAttendanceChart stats={classStats} />
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      No classes are configured in School Settings.
+                    </Typography>
+                  )}
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
     </Box>
   );
 };

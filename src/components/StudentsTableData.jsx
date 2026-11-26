@@ -22,18 +22,24 @@ import {
   MenuItem,
   Grid,
   Avatar,
+  Stack,
   Divider,
   IconButton,
+  Chip,
 } from "@mui/material";
 import { DataGrid } from "@mui/x-data-grid";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { tokens } from "../theme";
+import { useSchool } from "../context/SchoolContext";
+import { uploadImageFile } from "../utils/imageUpload";
 
 function StudentsTable({ search, classFilter, isexport, refresh }) {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const { user } = useContext(AuthContext);
+  const { schoolType } = useSchool();
+  const showCombination = schoolType === "secondary";
   const [students, setStudents] = useState([]);
   const [page, setPage] = useState(1);
   const [error, setError] = React.useState("");
@@ -93,7 +99,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
   const handleSaveProfile = async () => {
     try {
       const response = await apiRequest.put(
-        `/api/admin/update-student/${selectedStudent.id}`,
+        `/api/admin/update-student/${selectedStudent._id || selectedStudent.id}`,
         editedStudent,
       );
 
@@ -105,9 +111,11 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       }
 
       // Update local state
-      setStudents(
-        students.map((student) =>
-          student._id === selectedStudent._id ? editedStudent : student,
+      setStudents((current) =>
+        current.map((student) =>
+          student._id === (selectedStudent._id || selectedStudent.id)
+            ? response.data.student || editedStudent
+            : student,
         ),
       );
 
@@ -137,6 +145,20 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
     }));
   };
 
+  const handlePhotoUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const photo = await uploadImageFile(file);
+      handleInputChange("photo", photo);
+      setError("");
+    } catch (uploadError) {
+      setError(uploadError.message);
+    } finally {
+      event.target.value = "";
+    }
+  };
+
   const capusername = (uname) => {
     if (!uname) return ""; // Handle empty or null strings
     return uname.charAt(0).toUpperCase() + uname.slice(1);
@@ -152,7 +174,9 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       PHONE: student.phone || "",
       EMAIL: student.email || "",
       NIN: student.nin || "",
-      COMBINATION: capusername(student.combination),
+      ...(showCombination
+        ? { COMBINATION: capusername(student.combination) }
+        : {}),
       ADDRESS: student.address || "",
       "HEALTH STATUS": capusername(student.healthStatus),
       "EMERGENCY CONTACT": student.emergencyContact || "",
@@ -168,7 +192,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
     const wbout = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
     const blob = new Blob([wbout], { type: "application/octet-stream" });
     saveAs(blob, "students.xlsx");
-  }, [students]);
+  }, [students, showCombination]);
 
   //   export run once
   useEffect(() => {
@@ -226,7 +250,19 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       headerName: "Status",
       minWidth: isMobile ? 60 : 80,
       flex: isMobile ? 0.6 : 0.8,
-      hide: true,
+      hide: false,
+      renderCell: (params) => {
+        const status = params.value || "Active";
+        const color =
+          status === "Detained / Repeat"
+            ? "error"
+            : status === "Promoted"
+              ? "success"
+              : status === "Graduated"
+                ? "info"
+                : "default";
+        return <Chip size="small" label={status} color={color} />;
+      },
     },
     {
       field: "phone",
@@ -249,13 +285,15 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       flex: isMobile ? 0.8 : 0.8,
       hide: true,
     },
-    {
+    ...(showCombination
+      ? [{
       field: "combination",
       headerName: "Combination",
       minWidth: isMobile ? 80 : 120,
       flex: isMobile ? 0.8 : 1.0,
       hide: true,
-    },
+      }]
+      : []),
     {
       field: "address",
       headerName: "Address",
@@ -352,12 +390,13 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       classLevel: capusername(student.classLevel),
       stream: capusername(student.stream),
       gender: capusername(student.gender),
-      status: capusername(student.status),
+      status: student.status || "Active",
       userId: student.userId,
+      photo: student.photo,
       phone: student.phone,
       email: student.email,
       nin: student.nin,
-      combination: student.combination,
+      ...(showCombination ? { combination: student.combination } : {}),
       address: student.address,
       healthStatus: student.healthStatus,
       emergencyContact: student.emergencyContact,
@@ -497,6 +536,31 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
           {selectedStudent && (
             <Box sx={{ mt: 2 }}>
               <Grid container spacing={3}>
+                <Grid item xs={12}>
+                  <Stack direction="row" spacing={2} alignItems="center">
+                    <Avatar
+                      src={
+                        (editMode ? editedStudent.photo : selectedStudent.photo) ||
+                        undefined
+                      }
+                      alt={selectedStudent.name}
+                      sx={{ width: 72, height: 72 }}
+                    >
+                      {selectedStudent.name?.charAt(0)?.toUpperCase()}
+                    </Avatar>
+                    {editMode && (
+                      <Button component="label" variant="outlined">
+                        Change photo
+                        <input
+                          hidden
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={handlePhotoUpload}
+                        />
+                      </Button>
+                    )}
+                  </Stack>
+                </Grid>
                 {/* Basic Information */}
                 <Grid item xs={12}>
                   <Typography
@@ -741,6 +805,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                   />
                 </Grid>
 
+                {showCombination && (
                 <Grid item xs={12} sm={6}>
                   <FormControl
                     fullWidth
@@ -771,6 +836,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                     </Select>
                   </FormControl>
                 </Grid>
+                )}
 
                 <Grid item xs={12} sm={6}>
                   <TextField

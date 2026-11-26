@@ -1,8 +1,10 @@
 import { useMemo, useState, useCallback, useEffect } from "react";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
+  Card,
   TextField,
   Typography,
   // useTheme,
@@ -13,7 +15,7 @@ import {
   Grid,
   CircularProgress,
 } from "@mui/material";
-import { tokens } from "../../theme";
+import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import { apiRequest } from "../../api";
 import { useNavigate } from "react-router-dom";
 
@@ -54,9 +56,7 @@ const LoadingDialog = ({ open, message = "Creating your account..." }) => (
   </Dialog>
 );
 
-export default function Signup({ isMobile }) {
-  // const theme = useTheme();
-  const colors = tokens("light");
+export default function Signup() {
   const navigate = useNavigate();
   const [formValues, setFormValues] = useState({
     name: "",
@@ -86,46 +86,24 @@ export default function Signup({ isMobile }) {
     setIsPayment(false); // Set to true to enable payment fields
   }, []);
   const textFieldSx = {
-    input: {
-      color: colors.greenAccent[500],
-      borderColor: colors.greenAccent[500],
-    },
     "& .MuiOutlinedInput-root": {
+      borderRadius: 2,
+      backgroundColor: "#ffffff",
       "& fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#cbd5e1",
       },
       "&:hover fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#94a3b8",
       },
       "&.Mui-focused fieldset": {
-        borderColor: colors.greenAccent[500],
+        borderColor: "#4f46e5",
       },
     },
-    "& .MuiInputBase-input::placeholder": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputBase-input": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputBase-root": {
-      color: colors.greenAccent[500],
-    },
     "& .MuiInputLabel-root": {
-      color: colors.greenAccent[500],
+      color: "#64748b",
     },
-    "& .MuiInputLabel-outlined": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputLabel-outlined.Mui-focused": {
-      color: colors.greenAccent[500],
-      opacity: 1,
-    },
-    "& .MuiInputLabel-outlined.MuiInputLabel-shrink": {
-      color: colors.greenAccent[500],
-    },
-    "& .MuiInputLabel-outlined.MuiInputLabel-shrink.Mui-focused": {
-      color: colors.greenAccent[500],
-      opacity: 1,
+    "& .MuiInputLabel-root.Mui-focused": {
+      color: "#4f46e5",
     },
   };
 
@@ -235,27 +213,41 @@ export default function Signup({ isMobile }) {
 
   return (
     <Box
-      display="flex"
-      flexDirection="column"
-      alignItems="center"
-      justifyContent="center"
-      minHeight="100vh"
       sx={{
-        backgroundColor: colors.primary[500],
-        padding: 3,
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        bgcolor: "#f8fafc",
+        p: 2,
       }}
     >
-      <Box className="login-card" sx={{ width: "100%", maxWidth: 600 }}>
+      <Card sx={{ maxWidth: 440, width: "100%", p: 4, borderRadius: 3 }}>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", mb: 2.5 }}>
+          <Avatar
+            variant="rounded"
+            sx={{ width: 48, height: 48, bgcolor: "#4f46e5", color: "#fff", mb: 1.25, borderRadius: 2 }}
+          >
+            <SchoolOutlinedIcon />
+          </Avatar>
+          <Typography sx={{ fontWeight: 800, color: "#0f172a", fontSize: 20 }}>
+            Edupulse
+          </Typography>
+        </Box>
         <Typography
-          variant="h4"
+          variant="h5"
           gutterBottom
           align="center"
-          color={colors.greenAccent[500]}
+          sx={{ color: "#0f172a", fontWeight: 700, mb: 2 }}
         >
           Admin Signup
         </Typography>
 
-        <Box component="form" className="login-form" onSubmit={handleSubmit}>
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}
+        >
           {error && (
             <Alert severity="error" sx={{ mb: 2 }}>
               {error}
@@ -263,7 +255,7 @@ export default function Signup({ isMobile }) {
           )}
 
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="Name"
@@ -273,10 +265,9 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.name}
                 helperText={fieldErrors.name}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="Email"
@@ -287,10 +278,9 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.email}
                 helperText={fieldErrors.email}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="Password"
@@ -301,10 +291,9 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.password}
                 helperText={fieldErrors.password}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="Confirm Password"
@@ -315,10 +304,9 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.confirmPassword}
                 helperText={fieldErrors.confirmPassword}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="School Name"
@@ -328,10 +316,9 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.school_name}
                 helperText={fieldErrors.school_name}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <TextField
                 fullWidth
                 label="Phone"
@@ -341,7 +328,6 @@ export default function Signup({ isMobile }) {
                 error={!!fieldErrors.phone}
                 helperText={fieldErrors.phone}
                 sx={textFieldSx}
-                margin="normal"
               />
             </Grid>
           </Grid>
@@ -351,7 +337,7 @@ export default function Signup({ isMobile }) {
               <Typography
                 variant="h6"
                 gutterBottom
-                sx={{ mt: 3, color: colors.greenAccent[500] }}
+                sx={{ mt: 3, color: "#0f172a" }}
               >
                 Payment Information (Demo)
               </Typography>
@@ -370,7 +356,7 @@ export default function Signup({ isMobile }) {
                     margin="normal"
                   />
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12}>
                   <TextField
                     fullWidth
                     label="Expiry (MM/YY)"
@@ -380,10 +366,9 @@ export default function Signup({ isMobile }) {
                     error={!!fieldErrors.expiry}
                     helperText={fieldErrors.expiry}
                     sx={textFieldSx}
-                    margin="normal"
                   />
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12}>
                   <TextField
                     fullWidth
                     label="CVV"
@@ -393,10 +378,9 @@ export default function Signup({ isMobile }) {
                     error={!!fieldErrors.cvv}
                     helperText={fieldErrors.cvv}
                     sx={textFieldSx}
-                    margin="normal"
                   />
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid item xs={12}>
                   <TextField
                     fullWidth
                     label="Name on Card"
@@ -406,7 +390,6 @@ export default function Signup({ isMobile }) {
                     error={!!fieldErrors.nameOnCard}
                     helperText={fieldErrors.nameOnCard}
                     sx={textFieldSx}
-                    margin="normal"
                   />
                 </Grid>
               </Grid>
@@ -418,11 +401,8 @@ export default function Signup({ isMobile }) {
               type="submit"
               variant="contained"
               disabled={!isFormValid || isSubmitting}
-              sx={{
-                backgroundColor: colors.greenAccent[600],
-                "&:hover": { backgroundColor: colors.greenAccent[700] },
-                minWidth: 150,
-              }}
+              fullWidth
+              sx={{ minHeight: 44 }}
             >
               {isSubmitting ? "Signing Up..." : "Sign Up"}
             </Button>
@@ -432,13 +412,13 @@ export default function Signup({ isMobile }) {
             <Button
               variant="text"
               onClick={() => navigate("/login")}
-              sx={{ color: colors.greenAccent[500] }}
+              sx={{ color: "#4f46e5" }}
             >
               Already have an account? Login
             </Button>
           </Box>
         </Box>
-      </Box>
+      </Card>
 
       <ErrorDialog
         open={errorDialog.open}

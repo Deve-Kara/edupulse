@@ -1,6 +1,12 @@
-import { Box, Typography, useTheme } from "@mui/material";
+import {
+  Box,
+  Card,
+  CardContent,
+  Chip,
+  Paper,
+  TableContainer,
+} from "@mui/material";
 import { DataGrid } from "@mui/x-data-grid";
-import { tokens } from "../../theme";
 import { mockDataTeam } from "../../data/mockData";
 import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 import LockOpenOutlinedIcon from "@mui/icons-material/LockOpenOutlined";
@@ -8,8 +14,6 @@ import SecurityOutlinedIcon from "@mui/icons-material/SecurityOutlined";
 import Header from "../../components/Header";
 
 const Team = () => {
-  const theme = useTheme();
-  const colors = tokens(theme.palette.mode);
   const columns = [
     { field: "id", headerName: "ID" },
     {
@@ -40,39 +44,55 @@ const Team = () => {
       headerName: "Access Level",
       flex: 1,
       renderCell: ({ row: { access } }) => {
-        <Box
-          width="60%"
-          m="0 auto"
-          p="5px"
-          display="flex"
-          justifyContent="center"
-          backgroundColor={
-            access === "admin"
-              ? colors.greenAccent[600]
-              : colors.greenAccent[700]
-          }
-          borderRadius="4px"
-        >
-          {access === "admin" && <AdminPanelSettingsOutlinedIcon />}
-          {access === "manager" && <SecurityOutlinedIcon />}
-          {access === "user" && <LockOpenOutlinedIcon />}
-          <Typography color={colors.grey[100]} sx={{ ml: "5px" }}>
-            {access}
-          </Typography>
-        </Box>;
+        const role = String(access || "").toLowerCase();
+        const label =
+          role === "admin" || role === "super-admin"
+            ? "Admin"
+            : role === "manager" || role === "teacher"
+              ? "Teacher"
+              : role === "headteacher"
+                ? "Headteacher"
+                : role === "user" || role === "student"
+                  ? "Parent"
+                  : role.charAt(0).toUpperCase() + role.slice(1);
+        const icon =
+          role === "admin" || role === "super-admin" ? (
+            <AdminPanelSettingsOutlinedIcon />
+          ) : role === "manager" || role === "headteacher" ? (
+            <SecurityOutlinedIcon />
+          ) : (
+            <LockOpenOutlinedIcon />
+          );
+        return (
+          <Chip
+            size="small"
+            icon={icon}
+            label={label}
+            sx={{
+              bgcolor: role === "admin" || role === "super-admin" ? "#eef2ff" : "#f1f5f9",
+              color: role === "admin" || role === "super-admin" ? "#4f46e5" : "#475569",
+              fontWeight: 600,
+            }}
+          />
+        );
       },
     },
   ];
 
   return (
-    <>
-      <Box m="20px">
-        <Header title="Team" subtitle="Managing the team Members" />
-        <Box m="40px 0 0 0" height="78vh">
-          <DataGrid rows={mockDataTeam} columns={columns} />
-        </Box>
-      </Box>
-    </>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Header title="Team" subtitle="Manage team members and access levels." />
+      <Card sx={{ borderRadius: 3, p: { xs: 1, md: 2 } }}>
+        <CardContent sx={{ p: 0, "&:last-child": { pb: 0 } }}>
+          <TableContainer
+            component={Paper}
+            sx={{ width: "100%", overflowX: "auto", height: { xs: 520, md: "78vh" } }}
+          >
+            <DataGrid rows={mockDataTeam} columns={columns} />
+          </TableContainer>
+        </CardContent>
+      </Card>
+    </Box>
   );
 };
 

@@ -5,8 +5,8 @@ import {
   CssBaseline,
   ThemeProvider,
   useMediaQuery,
-  Typography,
-  Box,
+  // Typography,
+  // Box,
 } from "@mui/material";
 import { Routes, Route } from "react-router-dom";
 import Topbar from "./scenes/global/Topbar";
@@ -27,13 +27,15 @@ import Users from "./scenes/users";
 import Settings from "./scenes/settings";
 import Account from "./scenes/account";
 import StudentDashboard from "./scenes/studentDashboard";
+import StudentReport from "./scenes/studentReport";
 import Login from "./scenes/login";
 import Signup from "./scenes/signup";
 import { AUTH_TOKEN_KEY } from "./api";
 // import Calendar from "./scenes/calendar";
 import { apiRequest } from "./api";
 import { AuthContext } from "./context/AuthContext";
-import capusername from "./components/Capitalize";
+import { SchoolProvider } from "./context/SchoolContext";
+// import capusername from "./components/Capitalize";
 
 function App() {
   const [theme, colorMode] = useMode();
@@ -46,8 +48,8 @@ function App() {
   const { setUser } = useContext(AuthContext);
   const { user } = useContext(AuthContext);
 
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  // const [isLoggedIn, setIsLoggedIn] = useState(false);
+  // const [isLoading, setIsLoading] = useState(true);
 
   const fetchCurrentUser = useCallback(async () => {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
@@ -56,16 +58,13 @@ function App() {
         .post("/api/auth/validate-token", { token })
         .then((response) => {
           setUser(response.data.user);
-          setIsLoggedIn(true);
         })
         .catch(() => {
           setUser(null);
-          setIsLoggedIn(false);
         });
     } else {
       setUser(null);
     }
-    setIsLoading(false);
   }, [setUser]);
 
   useEffect(() => {
@@ -101,139 +100,113 @@ function App() {
   };
 
   return (
-    <ColorModeContext.Provider value={colorMode}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        {loggedIn ? (
-          <div className="app-shell">
-            <aside
-              className={`sidebar-pane ${isMobile ? "sidebar-mobile" : ""} ${
-                mobileSidebarOpen ? "sidebar-open" : ""
-              }`}
-            >
-              <Sidenav
-                isMobile={isMobile}
-                onNavigate={() => setMobileSidebarOpen(false)}
-                user={user}
-              />
-            </aside>
-            {isMobile && mobileSidebarOpen && (
-              <button
-                type="button"
-                className="sidebar-backdrop"
-                onClick={() => setMobileSidebarOpen(false)}
-                aria-label="Close menu"
-              />
-            )}
-            <main className="content-pane">
-              <header className="topbar-pane">
-                <Topbar
-                  showMenuButton={isMobile}
-                  onMenuClick={() => setMobileSidebarOpen(true)}
-                  onLogout={handleLogout}
+    <SchoolProvider>
+      <ColorModeContext.Provider value={colorMode}>
+        <ThemeProvider theme={theme}>
+          <CssBaseline />
+          {loggedIn ? (
+            <div className="app-shell">
+              <aside
+                className="sidebar-pane"
+              >
+                <Sidenav
+                  isMobile={isMobile}
+                  mobileOpen={mobileSidebarOpen}
+                  onNavigate={() => setMobileSidebarOpen(false)}
                   user={user}
                 />
-                {/* User header section */}
-                {isLoggedIn && (
-                  <Box display="flex" justifyContent="space-between">
-                    <Typography variant="h4" sx={{ ml: 2, mb: 1 }}>
-                      {isLoading ? (
-                        "Loading user..."
-                      ) : (
-                        <>
-                          Welcome, {user ? capusername(user.name) : "Admin"}{" "}
-                          {user ? user.school : "empty school"}
-                        </>
-                      )}
-                    </Typography>
-                    <Typography
-                      variant="h4"
-                      sx={{
-                        mr: 2,
-                        mb: 1,
-                        color: "text.primary",
-                        backgroundColor: "background.paper",
-                        padding: "4px 12px",
-                        borderRadius: "4px",
-                        fontWeight: "bold",
-                        textTransform: "capitalize",
-                      }}
-                    >
-                      {/* User title */}
-                      {isLoading ? (
-                        "Loading user..."
-                      ) : (
-                        <>
-                          {user?.role === "super-admin" && "Admin"}
-                          {user?.role === "admin" && "Admin"}
-                          {user?.role === "teacher" && "Teacher"}
-                          {user?.role === "student" && "Student"}
-                        </>
-                      )}
-                    </Typography>
-                  </Box>
-                )}
-              </header>
-              {/* Body content, page content */}
-              <section className="page-scroll-area">
-                <Routes>
-                  {user?.role === "student" && (
-                    <Route path="/" element={<StudentDashboard />} />
-                  )}
-                  {user?.role === "super-admin" && (
-                    <>
-                      <Route path="/" element={<Dashboard />}></Route>
-                      <Route path="/students" element={<Students />}></Route>
-                      <Route path="/teachers" element={<Teachers />}></Route>
-                      <Route path="/classes" element={<Classes />}></Route>
-                      <Route
-                        path="/attendance"
-                        element={<Attendance />}
-                      ></Route>
-                      <Route path="/exams-grades" element={<Exams />}></Route>
-                      <Route
-                        path="/assignments"
-                        element={<Assignments />}
-                      ></Route>
-                      <Route path="/fees" element={<Fees />}></Route>
-                      <Route
-                        path="/notifications"
-                        element={<Notifications />}
-                      ></Route>
-                      <Route path="/timetable" element={<Timetable />}></Route>
+              </aside>
+              <main className="content-pane">
+                <header className="topbar-pane">
+                  <Topbar
+                    showMenuButton={isMobile}
+                    onMenuClick={() => setMobileSidebarOpen(true)}
+                    onLogout={handleLogout}
+                    user={user}
+                  />
+                </header>
+                {/* Body content, page content */}
+                <section className="page-scroll-area">
+                  <Routes>
+                    {(user?.role === "student" || user?.role === "parent") && (
+                      <>
+                        <Route path="/" element={<StudentDashboard />} />
+                        <Route path="/reports-analytics" element={<StudentReport />} />
+                      </>
+                    )}
+                    {user?.role === "teacher" && (
                       <Route
                         path="/reports-analytics"
                         element={<Reports user={user} />}
-                      ></Route>
-                      <Route path="/users-roles" element={<Users />}></Route>
-                      <Route path="/account" element={<Account />}></Route>
-                      <Route path="/settings" element={<Settings />}></Route>
-                      <Route path="/messages" element={<Messages />}></Route>
-                    </>
-                  )}
-                </Routes>
-              </section>
-            </main>
-          </div>
-        ) : (
-          <Routes>
-            <Route
-              path="/login"
-              element={
-                <Login isMobile={isMobile} onLogin={handleLoginSuccess} />
-              }
-            />
-            <Route path="/signup" element={<Signup isMobile={isMobile} />} />
-            <Route
-              path="*"
-              element={
-                <Login isMobile={isMobile} onLogin={handleLoginSuccess} />
-              }
-            />
-          </Routes>
-        )}
-      </ThemeProvider>
-    </ColorModeContext.Provider>
+                      />
+                    )}
+                    {(user?.role === "admin" || user?.role === "headteacher") && (
+                      <>
+                        <Route
+                          path="/reports-analytics"
+                          element={<Reports user={user} />}
+                        />
+                        <Route
+                          path="/notifications"
+                          element={<Notifications />}
+                        />
+                      </>
+                    )}
+                    {user?.role === "super-admin" && (
+                      <>
+                        <Route path="/" element={<Dashboard />}></Route>
+                        <Route path="/students" element={<Students />}></Route>
+                        <Route path="/teachers" element={<Teachers />}></Route>
+                        <Route path="/classes" element={<Classes />}></Route>
+                        <Route
+                          path="/attendance"
+                          element={<Attendance />}
+                        ></Route>
+                        <Route path="/exams-grades" element={<Exams />}></Route>
+                        <Route
+                          path="/assignments"
+                          element={<Assignments />}
+                        ></Route>
+                        <Route path="/fees" element={<Fees />}></Route>
+                        <Route
+                          path="/notifications"
+                          element={<Notifications />}
+                        ></Route>
+                        <Route path="/timetable" element={<Timetable />}></Route>
+                        <Route
+                          path="/reports-analytics"
+                          element={<Reports user={user} />}
+                        ></Route>
+                        <Route path="/users-roles" element={<Users />}></Route>
+                        <Route path="/account" element={<Account />}></Route>
+                        <Route path="/settings" element={<Settings />}></Route>
+                        <Route path="/messages" element={<Messages />}></Route>
+                      </>
+                    )}
+                  </Routes>
+                </section>
+              </main>
+            </div>
+          ) : (
+            <Routes>
+              <Route
+                path="/login"
+                element={
+                  <Login isMobile={isMobile} onLogin={handleLoginSuccess} />
+                }
+              />
+              <Route path="/signup" element={<Signup isMobile={isMobile} />} />
+              <Route
+                path="*"
+                element={
+                  <Login isMobile={isMobile} onLogin={handleLoginSuccess} />
+                }
+              />
+            </Routes>
+          )}
+        </ThemeProvider>
+      </ColorModeContext.Provider>
+    </SchoolProvider>
   );
 }
 

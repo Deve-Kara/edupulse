@@ -8,6 +8,19 @@ import {
   InputBase,
   IconButton,
   useMediaQuery,
+  Card,
+  Dialog,
+  Chip,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Divider,
+  Alert,
+  OutlinedInput,
 } from "@mui/material";
 import * as XLSX from "xlsx";
 
@@ -19,26 +32,24 @@ import Stack from "@mui/material/Stack";
 
 import SearchIcon from "@mui/icons-material/Search";
 import TeachersTable from "../../components/TeachersTable";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import InputLabel from "@mui/material/InputLabel";
-import OutlinedInput from "@mui/material/OutlinedInput";
-import MenuItem from "@mui/material/MenuItem";
-import FormControl from "@mui/material/FormControl";
-import Select from "@mui/material/Select";
 // import SaveIcon from "@mui/icons-material/Save";
 import AddIcon from "@mui/icons-material/Add";
 import ExportIcon from "@mui/icons-material/Download";
-import Alert from "@mui/material/Alert";
 import UploadIcon from "@mui/icons-material/Upload";
+import Header from "../../components/Header";
+import { useSchool } from "../../context/SchoolContext";
 
 const Teachers = () => {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const [error, setError] = useState("");
   const { user } = useContext(AuthContext);
+  const {
+    classes: schoolClasses,
+    subjects: schoolSubjects,
+    teacherAssignments,
+    updateTeacherAssignments,
+  } = useSchool();
   const [open, setOpen] = useState(false);
   const [teacherData, setTeacherData] = useState({
     name: "",
@@ -61,7 +72,86 @@ const Teachers = () => {
   const [isexport, setIsexport] = useState(false);
   const [refresh, setRefresh] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [files, setFiles] = useState([]);
+  const [roster, setRoster] = useState([]);
+  const [rosterError, setRosterError] = useState("");
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [assignmentTeacher, setAssignmentTeacher] = useState("");
+  const [assignmentClass, setAssignmentClass] = useState("");
+  const [assignmentStream, setAssignmentStream] = useState("");
+  const [assignmentSubject, setAssignmentSubject] = useState("");
+  const [assignmentFeedback, setAssignmentFeedback] = useState("");
+  const canManageAssignments = ["headteacher", "admin", "super-admin"].includes(
+    user?.role,
+  );
+  const selectedSchoolClass = schoolClasses.find(
+    (schoolClass) => schoolClass.id === assignmentClass,
+  );
+  const assignmentSubjects = schoolSubjects;
+
+  React.useEffect(() => {
+    if (!user?.school_name) return undefined;
+    let active = true;
+    apiRequest
+      .get(`/api/teachers/${encodeURIComponent(user.school_name)}`)
+      .then((response) => {
+        if (active) setRoster(response.data?.teachers || []);
+      })
+      .catch(() => {
+        if (active)
+          setRosterError(
+            "Teacher assignments could not load the teacher list.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.school_name, refresh]);
+
+  const openAssignmentDialog = (teacher = "") => {
+    setAssignmentTeacher(String(teacher));
+    setAssignmentClass("");
+    setAssignmentStream("");
+    setAssignmentSubject("");
+    setAssignmentFeedback("");
+    setAssignmentOpen(true);
+  };
+
+  const saveTeacherAssignment = () => {
+    if (!assignmentTeacher || !assignmentClass || !assignmentSubject) {
+      setAssignmentFeedback("Select a teacher, class, and subject.");
+      return;
+    }
+    const alreadyAssigned = teacherAssignments.some(
+      (assignment) =>
+        String(assignment.teacherId) === assignmentTeacher &&
+        assignment.classId === assignmentClass &&
+        assignment.stream === assignmentStream &&
+        assignment.subjectId === assignmentSubject,
+    );
+    if (alreadyAssigned) {
+      setAssignmentFeedback(
+        "This class, stream, and subject are already assigned to the teacher.",
+      );
+      return;
+    }
+    updateTeacherAssignments((current) => [
+      ...current,
+      {
+        teacherId: assignmentTeacher,
+        classId: assignmentClass,
+        stream: assignmentStream,
+        subjectId: assignmentSubject,
+      },
+    ]);
+    setAssignmentOpen(false);
+    setAssignmentFeedback("");
+  };
+
+  const teacherAssignmentsFor = (teacher) =>
+    teacherAssignments.filter(
+      (assignment) =>
+        String(assignment.teacherId) === String(teacher._id || teacher.id),
+    );
 
   const handleChange = (event) => {
     setTeacherData({ ...teacherData, [event.target.name]: event.target.value });
@@ -165,7 +255,6 @@ const Teachers = () => {
     }
 
     setRefresh((prev) => !prev);
-    setFiles([]);
     setIsUploading(false);
 
     if (totalFailed === 0) {
@@ -181,7 +270,6 @@ const Teachers = () => {
 
   const handleFileUpload = (e) => {
     const selectedFiles = Array.from(e.target.files);
-    setFiles(selectedFiles);
     if (selectedFiles.length > 0) {
       uploadMultipleFiles(selectedFiles);
     }
@@ -241,8 +329,8 @@ const Teachers = () => {
   }, [openSuccess, error]);
 
   return (
-    <Box m="20px">
-      <Box mb={2.5}>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Box mb={2}>
         {error && (
           <Box>
             <Alert severity="info" sx={{ color: colors.blueAccent[300] }}>
@@ -257,182 +345,270 @@ const Teachers = () => {
             </Alert>
           </Box>
         )}
-        <Box display="flex" justifyContent="space-between" alignItems="center">
-          <Box>
-            <Typography variant="h3" fontWeight="bold" mb={1}>
-              {files && null}
-              Teachers
-            </Typography>
-            <Typography variant="h6" color="text.secondary">
-              Manage your Teachers right here.
-            </Typography>
-          </Box>
-        </Box>
+        <Header
+          title="Teachers"
+          subtitle="Manage teacher records, subjects, and assignments."
+          action={
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={handleClickOpen}
+            >
+              + Add Teacher
+            </Button>
+          }
+        />
       </Box>
       {/* here */}
 
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        spacing={1}
-        mt="10px"
-        mb="5px"
-        alignItems={{ xs: "stretch", md: "center" }}
-        sx={{
-          width: "100%",
-          display: "flex",
-          flexDirection: [isMobile ? "column" : "row"],
-        }}
-      >
+      <Card sx={{ p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
         <Stack
-          spacing={2}
           direction={{ xs: "column", sm: "row" }}
-          sx={{ flex: 1, width: { xs: "100%", md: "auto" } }}
+          justifyContent="space-between"
+          alignItems={{ sm: "center" }}
+          spacing={1}
+          sx={{ mb: 2 }}
         >
-          <Button
-            sx={{
-              color: colors.primary[500],
-              width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "50px" },
-            }}
-            onClick={handleClickOpen}
-            variant="contained"
-            startIcon={<AddIcon />}
-            color={theme.palette.mode === "dark" ? "secondary" : "primary"}
-          >
-            Add
-          </Button>
-
-          <Button
-            sx={{
-              color: colors.blueAccent[300],
-              width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "50px" },
-            }}
-            onClick={downloadTemplate}
-            variant="outlined"
-            color={theme.palette.mode === "dark" ? "primary" : "secondary"}
-          >
-            Download Template
-          </Button>
-
-          {/* Single upload button for multiple files */}
-          <Box
-            sx={{
-              color: colors.blueAccent[300],
-              width: { xs: "100%", sm: "auto" },
-            }}
-          >
-            <input
-              type="file"
-              accept=".xlsx,.xls"
-              multiple
-              onChange={handleFileUpload}
-              style={{ display: "none" }}
-              id="upload-files-input"
-            />
+          <Box>
+            <Typography variant="h6" fontWeight={700}>
+              Class & subject allocations
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Review each teacher&apos;s classes, streams, and assigned
+              subjects.
+            </Typography>
+          </Box>
+          {canManageAssignments && (
             <Button
-              component="label"
-              htmlFor="upload-files-input"
-              disabled={isUploading}
+              variant="outlined"
+              startIcon={<AddIcon />}
+              onClick={() => openAssignmentDialog()}
+            >
+              Assign Class & Subject
+            </Button>
+          )}
+        </Stack>
+        {rosterError && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {rosterError}
+          </Alert>
+        )}
+        <Stack spacing={1.5} divider={<Divider flexItem />}>
+          {roster.map((teacher) => {
+            const assignedItems = teacherAssignmentsFor(teacher);
+            return (
+              <Stack
+                key={teacher._id || teacher.id}
+                direction={{ xs: "column", md: "row" }}
+                spacing={1.5}
+                alignItems={{ md: "center" }}
+              >
+                <Typography sx={{ fontWeight: 700, minWidth: { md: 180 } }}>
+                  {teacher.name}
+                </Typography>
+                <Stack
+                  direction="row"
+                  spacing={0.75}
+                  useFlexGap
+                  flexWrap="wrap"
+                  sx={{ flex: 1 }}
+                >
+                  {assignedItems.map((assignment, index) => {
+                    const schoolClass = schoolClasses.find(
+                      (item) => item.id === assignment.classId,
+                    );
+                    const subject = schoolSubjects.find(
+                      (item) => item.id === assignment.subjectId,
+                    );
+                    return (
+                      <Chip
+                        key={`${assignment.classId}-${assignment.subjectId}-${index}`}
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label={[
+                          schoolClass?.name || "Class",
+                          assignment.stream || "All streams",
+                          subject?.name || "Subject",
+                        ].join(" · ")}
+                      />
+                    );
+                  })}
+                  {assignedItems.length === 0 && (
+                    <Typography variant="body2" color="text.secondary">
+                      No allocations yet
+                    </Typography>
+                  )}
+                </Stack>
+                {canManageAssignments && (
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      openAssignmentDialog(teacher._id || teacher.id)
+                    }
+                  >
+                    Assign
+                  </Button>
+                )}
+              </Stack>
+            );
+          })}
+          {roster.length === 0 && !rosterError && (
+            <Typography color="text.secondary">No teachers found.</Typography>
+          )}
+        </Stack>
+      </Card>
+
+      <Card sx={{ p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
+        <Stack
+          direction={{ xs: "column", md: "row" }}
+          spacing={1}
+          mt="10px"
+          mb="5px"
+          alignItems={{ xs: "stretch", md: "center" }}
+          sx={{
+            width: "100%",
+            display: "flex",
+            flexDirection: [isMobile ? "column" : "row"],
+          }}
+        >
+          <Stack
+            spacing={2}
+            direction={{ xs: "column", sm: "row" }}
+            sx={{ flex: 1, width: { xs: "100%", md: "auto" } }}
+          >
+            <Button
+              sx={{
+                color: colors.blueAccent[300],
+                width: { xs: "100%", sm: "auto" },
+                minWidth: { xs: "100%", sm: "50px" },
+              }}
+              onClick={downloadTemplate}
+              variant="outlined"
+              color={theme.palette.mode === "dark" ? "primary" : "secondary"}
+            >
+              Download Template
+            </Button>
+
+            {/* Single upload button for multiple files */}
+            <Box
+              sx={{
+                color: colors.blueAccent[300],
+                width: { xs: "100%", sm: "auto" },
+              }}
+            >
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                multiple
+                onChange={handleFileUpload}
+                style={{ display: "none" }}
+                id="upload-files-input"
+              />
+              <Button
+                component="label"
+                htmlFor="upload-files-input"
+                disabled={isUploading}
+                sx={{
+                  color: colors.primary[500],
+                  width: { xs: "100%", sm: "auto" },
+                  minWidth: { xs: "100%", sm: "50px" },
+                }}
+                variant="contained"
+                startIcon={<UploadIcon />}
+                color={theme.palette.mode === "dark" ? "secondary" : "primary"}
+              >
+                {isUploading ? "Importing..." : "Bulk Import"}
+              </Button>
+            </Box>
+
+            <Button
+              variant="contained"
               sx={{
                 color: colors.primary[500],
                 width: { xs: "100%", sm: "auto" },
                 minWidth: { xs: "100%", sm: "50px" },
               }}
-              variant="contained"
-              startIcon={<UploadIcon />}
+              onClick={setIsexport.bind(null, true)}
+              startIcon={<ExportIcon />}
               color={theme.palette.mode === "dark" ? "secondary" : "primary"}
             >
-              {isUploading ? "Importing..." : "Bulk Import"}
+              Export
             </Button>
-          </Box>
+          </Stack>
 
-          <Button
-            variant="contained"
-            sx={{
-              color: colors.primary[500],
-              width: { xs: "100%", sm: "auto" },
-              minWidth: { xs: "100%", sm: "50px" },
-            }}
-            onClick={setIsexport.bind(null, true)}
-            startIcon={<ExportIcon />}
-            color={theme.palette.mode === "dark" ? "secondary" : "primary"}
-          >
-            Export
-          </Button>
-        </Stack>
-
-        <Box
-          display="flex"
-          flexDirection={{ xs: "column", sm: "row" }}
-          gap={2}
-          sx={{ width: { xs: "100%", md: "auto" } }}
-        >
-          {/* SearchIcon */}
           <Box
             display="flex"
-            backgroundColor={colors.primary[400]}
-            borderRadius="3px"
-            sx={{
-              color: colors.blueAccent[300],
-              width: { xs: "100%", sm: "200px" },
-            }}
+            flexDirection={{ xs: "column", sm: "row" }}
+            gap={2}
+            sx={{ width: { xs: "100%", md: "auto" } }}
           >
-            <InputBase
+            {/* SearchIcon */}
+            <Box
+              display="flex"
+              backgroundColor={colors.primary[400]}
+              borderRadius="3px"
               sx={{
                 color: colors.blueAccent[300],
-                flex: 1,
-                px: 2,
+                width: { xs: "100%", sm: "200px" },
               }}
-              placeholder="Search by name"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <IconButton type="button" sx={{ color: colors.blueAccent[300] }}>
-              <SearchIcon />
-            </IconButton>
-          </Box>
+            >
+              <InputBase
+                sx={{
+                  color: colors.blueAccent[300],
+                  flex: 1,
+                  px: 2,
+                }}
+                placeholder="Search by name"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <IconButton type="button" sx={{ color: colors.blueAccent[300] }}>
+                <SearchIcon />
+              </IconButton>
+            </Box>
 
-          {/* All Students */}
-          <Box
-            sx={{
-              color: colors.blueAccent[300],
-              width: { xs: "100%", sm: "150px" },
-            }}
-          >
-            <FormControl fullWidth>
-              <InputLabel id="classLevel-label">Class</InputLabel>
-              <Select
-                labelId="label"
-                value={classFilter}
-                label="Class"
-                onChange={(e) => setClassFilter(e.target.value)}
-              >
-                <MenuItem value="">
-                  <em>All Students</em>
-                </MenuItem>
-                <MenuItem value="S1">S1</MenuItem>
-                <MenuItem value="S2">S2</MenuItem>
-                <MenuItem value="S3">S3</MenuItem>
-                <MenuItem value="S4">S4</MenuItem>
-                <MenuItem value="S5">S5</MenuItem>
-                <MenuItem value="S6">S6</MenuItem>
-              </Select>
-            </FormControl>
+            {/* All Students */}
+            <Box
+              sx={{
+                color: colors.blueAccent[300],
+                width: { xs: "100%", sm: "150px" },
+              }}
+            >
+              <FormControl fullWidth>
+                <InputLabel id="classLevel-label">Class</InputLabel>
+                <Select
+                  labelId="label"
+                  value={classFilter}
+                  label="Class"
+                  onChange={(e) => setClassFilter(e.target.value)}
+                >
+                  <MenuItem value="">
+                    <em>All Students</em>
+                  </MenuItem>
+                  <MenuItem value="S1">S1</MenuItem>
+                  <MenuItem value="S2">S2</MenuItem>
+                  <MenuItem value="S3">S3</MenuItem>
+                  <MenuItem value="S4">S4</MenuItem>
+                  <MenuItem value="S5">S5</MenuItem>
+                  <MenuItem value="S6">S6</MenuItem>
+                </Select>
+              </FormControl>
+            </Box>
           </Box>
-        </Box>
-      </Stack>
+        </Stack>
+      </Card>
 
       {/* end */}
 
-      <Box mt={0}>
+      <Card sx={{ p: { xs: 1, md: 2 }, borderRadius: 3, overflow: "hidden" }}>
         <TeachersTable
           search={search}
           classFilter={classFilter}
           isexport={isexport}
           refresh={refresh}
         />
-      </Box>
+      </Card>
 
       {/* Add Teacher Dialog */}
       <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
@@ -566,6 +742,98 @@ const Teachers = () => {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpenSuccess(false)}>OK</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={assignmentOpen}
+        onClose={() => setAssignmentOpen(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Assign Class & Subject</DialogTitle>
+        <DialogContent>
+          {assignmentFeedback && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {assignmentFeedback}
+            </Alert>
+          )}
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <FormControl fullWidth>
+              <InputLabel id="assignment-teacher-label">Teacher</InputLabel>
+              <Select
+                labelId="assignment-teacher-label"
+                label="Teacher"
+                value={assignmentTeacher}
+                onChange={(event) => setAssignmentTeacher(event.target.value)}
+              >
+                {roster.map((teacher) => {
+                  const teacherId = String(teacher._id || teacher.id);
+                  return (
+                    <MenuItem key={teacherId} value={teacherId}>
+                      {teacher.name}
+                    </MenuItem>
+                  );
+                })}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel id="assignment-class-label">Class</InputLabel>
+              <Select
+                labelId="assignment-class-label"
+                label="Class"
+                value={assignmentClass}
+                onChange={(event) => {
+                  setAssignmentClass(event.target.value);
+                  setAssignmentStream("");
+                  setAssignmentSubject("");
+                }}
+              >
+                {schoolClasses.map((schoolClass) => (
+                  <MenuItem key={schoolClass.id} value={schoolClass.id}>
+                    {schoolClass.name} ({schoolClass.level})
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel id="assignment-stream-label">Stream</InputLabel>
+              <Select
+                labelId="assignment-stream-label"
+                label="Stream"
+                value={assignmentStream}
+                onChange={(event) => setAssignmentStream(event.target.value)}
+              >
+                <MenuItem value="">All streams</MenuItem>
+                {(selectedSchoolClass?.streams || []).map((stream) => (
+                  <MenuItem key={stream} value={stream}>
+                    {stream}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel id="assignment-subject-label">Subject</InputLabel>
+              <Select
+                labelId="assignment-subject-label"
+                label="Subject"
+                value={assignmentSubject}
+                onChange={(event) => setAssignmentSubject(event.target.value)}
+              >
+                {assignmentSubjects.map((subject) => (
+                  <MenuItem key={subject.id} value={subject.id}>
+                    {subject.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2.5, pt: 0 }}>
+          <Button onClick={() => setAssignmentOpen(false)}>Cancel</Button>
+          <Button variant="contained" onClick={saveTeacherAssignment}>
+            Save Allocation
+          </Button>
         </DialogActions>
       </Dialog>
     </Box>

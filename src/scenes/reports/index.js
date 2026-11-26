@@ -1,483 +1,1361 @@
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
+  Alert,
+  Avatar,
   Box,
-  Typography,
-  Grid,
+  Button,
   Card,
   CardContent,
-  useTheme,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  Grid,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
 } from "@mui/material";
-import { tokens } from "../../theme";
-import { ResponsiveLine } from "@nivo/line";
-import { ResponsivePie } from "@nivo/pie";
-import { ResponsiveBar } from "@nivo/bar";
-import { useState, useEffect } from "react";
-// import { apiRequest } from "../../api";
-// import { PieChart } from "@mui/x-charts/PieChart";
+import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
+import CancelOutlinedIcon from "@mui/icons-material/CancelOutlined";
+import CheckCircleOutlineOutlinedIcon from "@mui/icons-material/CheckCircleOutlineOutlined";
+import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
+import TrendingDownIcon from "@mui/icons-material/TrendingDown";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import Header from "../../components/Header";
+import { AuthContext } from "../../context/AuthContext";
+import { apiRequest } from "../../api";
+import { useSchool } from "../../context/SchoolContext";
 
-const Reports = ({ user }) => {
-  const theme = useTheme();
-  const mode = theme?.palette?.mode || "dark";
-  const colors = tokens(mode);
-  const isStudent = user?.role === "student";
+const isHeadteacherRole = (role) =>
+  ["headteacher", "admin", "super-admin"].includes(role);
+const normalized = (value) => {
+  const raw = value && typeof value === "object"
+    ? value._id || value.id || value.code || value.name
+    : value;
+  return String(raw || "").trim().toLowerCase().replace(/::(primary|secondary)$/, "");
+};
+const sameReference = (reference, record) => {
+  const value = normalized(reference);
+  return Boolean(
+    value &&
+      [record?.id, record?._id, record?.code, record?.name].some(
+        (candidate) => normalized(candidate) === value,
+      ),
+  );
+};
+const studentIdOf = (student) =>
+  normalized(student?._id || student?.id || student?.userId);
+const resultStudentId = (result) =>
+  normalized(result?.student?._id || result?.student?.id || result?.student);
+const termName = (term) => {
+  const value = String(term || "").toLowerCase();
+  if (value === "first" || value === "term 1") return "Term 1";
+  if (value === "second" || value === "term 2") return "Term 2";
+  if (value === "third" || value === "term 3") return "Term 3";
+  return value;
+};
+const studentClassName = (student) => student?.classLevel || student?.class || "";
+const isALevelStudent = (student) =>
+  /^s\s*\.?\s*[56]\b/i.test(studentClassName(student)) ||
+  /\bsenior\s*[56]\b/i.test(studentClassName(student));
+const previousPeriod = (year, term) => {
+  const currentTerm = termName(term);
+  if (currentTerm === "Term 2") return { year: String(year), term: "Term 1" };
+  if (currentTerm === "Term 3") return { year: String(year), term: "Term 2" };
+  return { year: String(Number(year) - 1), term: "Term 3" };
+};
+const subjectRecordFor = (subjects, result) =>
+  subjects.find(
+    (subject) =>
+      [subject.name, subject.code, subject.id, subject._id].some(
+        (value) => normalized(value) === normalized(result?.subject),
+      ) ||
+      normalized(result?.subject?._id || result?.subject?.id) ===
+        normalized(subject.id || subject._id),
+  );
+const gradeForResult = (subjects, result) => {
+  const subject = subjectRecordFor(subjects, result);
+  const scale = Array.isArray(subject?.gradingScale) ? subject.gradingScale : [];
+  const score = Number(result?.score);
+  const range = scale.find(
+    (item) => score >= Number(item.min) && score <= Number(item.max),
+  );
+  return {
+    subject,
+    range,
+    grade: range?.grade || result?.grade || "—",
+    remark: range?.remark || result?.remark || "—",
+  };
+};
+const isSubsidiaryResult = (subjects, result) => {
+  const subject = subjectRecordFor(subjects, result);
+  return (
+    result?.isSubsidiary === true ||
+    [
+      result?.subjectType,
+      result?.category,
+      result?.type,
+      subject?.subjectType,
+      subject?.category,
+      subject?.type,
+      subject?.name,
+      result?.subject,
+    ].some((value) => /subsidiary|general paper/i.test(normalized(value)))
+  );
+};
+const passedSubject = (subjects, result) => {
+  const { grade, remark } = gradeForResult(subjects, result);
+  if (/^(f\d*|u)$/i.test(String(grade || "")) || /fail/i.test(remark)) return false;
+  return Number(result?.score) >= 50;
+};
+const pointsForResult = (subjects, result) => {
+  const { range, grade } = gradeForResult(subjects, result);
+  const configuredPoints = result?.points ?? result?.gradePoints ?? range?.points;
+  if (configuredPoints !== undefined && configuredPoints !== null && configuredPoints !== "") {
+    const points = Number(configuredPoints);
+    return Number.isFinite(points) ? points : null;
+  }
+  const standardPoints = { A: 6, B: 5, C: 4, D: 3, E: 2, O: 1, F: 0 };
+  return Object.prototype.hasOwnProperty.call(standardPoints, String(grade).toUpperCase())
+    ? standardPoints[String(grade).toUpperCase()]
+    : null;
+};
+const familyStudentIds = (user) =>
+  [
+    user?.studentId,
+    user?.childId,
+    ...(Array.isArray(user?.studentIds) ? user.studentIds : []),
+    ...(Array.isArray(user?.childIds) ? user.childIds : []),
+    ...(Array.isArray(user?.children)
+      ? user.children.map((child) =>
+          typeof child === "object" ? child._id || child.id : child,
+        )
+      : []),
+  ]
+    .filter(Boolean)
+    .map(normalized);
 
-  // Mock data for reports - in real app, fetch from API
-  const [schoolPerformanceData, setSchoolPerformanceData] = useState([
-    {
-      id: "Average Score",
-      data: [
-        { x: "Term 1", y: 69 },
-        { x: "Term 2", y: 66 },
-        { x: "Term 3", y: 70 },
-      ],
-    },
-    {
-      id: "Top Performer",
-      data: [
-        { x: "Term 1", y: 75 },
-        { x: "Term 2", y: 78 },
-        { x: "Term 3", y: 80 },
-      ],
-    },
-  ]);
+const Reports = ({ user: userProp }) => {
+  const auth = useContext(AuthContext);
+  const user = userProp || auth?.user;
+  const {
+    academicConfig,
+    classes,
+    subjects,
+    schoolProfile,
+    schoolType,
+    teacherAssignments,
+    students: scopedStudents,
+  } = useSchool();
+  const isHeadteacher = isHeadteacherRole(user?.role);
+  const isTeacher = user?.role === "teacher";
+  const isFamily = user?.role === "student" || user?.role === "parent";
+  const [allStudents, setAllStudents] = useState([]);
+  const [results, setResults] = useState([]);
+  const [classFilter, setClassFilter] = useState("");
+  const [streamFilter, setStreamFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState(0);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [selectedReportType, setSelectedReportType] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const [gradeDistributionData, setGradeDistributionData] = useState([
-    { id: "A", value: 35, color: "#4cceac" },
-    { id: "B", value: 28, color: "#6870fa" },
-    { id: "C", value: 20, color: "#db4f4a" },
-    { id: "D", value: 12, color: "#e25f52" },
-    { id: "F", value: 5, color: "#e2726e" },
-  ]);
+  const fetchReportData = useCallback(async () => {
+    if (!user?.school_name || !user?.school_id) {
+      setError("School information is unavailable; reports could not be loaded.");
+      return;
+    }
+    setError("");
+    try {
+      const [studentResponse, resultResponse] = await Promise.all([
+        apiRequest.get(
+          `/api/admin/students/${encodeURIComponent(user.school_name)}?page=1&limit=1000`,
+        ),
+        apiRequest.get(`/api/admin/results/${user.school_id}`),
+      ]);
+      setAllStudents(
+        Array.isArray(studentResponse.data?.students)
+          ? studentResponse.data.students
+          : [],
+      );
+      setResults(
+        Array.isArray(resultResponse.data?.results)
+          ? resultResponse.data.results
+          : [],
+      );
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error ||
+          requestError.response?.data?.message ||
+          "Failed to load reports.",
+      );
+    }
+  }, [user?.school_id, user?.school_name]);
 
-  const [attendanceTrendsData, setAttendanceTrendsData] = useState([
-    { month: "Jan", present: 95, absent: 5 },
-    { month: "Feb", present: 92, absent: 8 },
-    { month: "Mar", present: 98, absent: 2 },
-    { month: "Apr", present: 96, absent: 4 },
-    { month: "May", present: 94, absent: 6 },
-  ]);
-
-  const [subjectPerformanceData, setSubjectPerformanceData] = useState([
-    { subject: "Mathematics", score: 85, students: 120 },
-    { subject: "English", score: 78, students: 115 },
-    { subject: "Science", score: 82, students: 118 },
-    { subject: "History", score: 75, students: 110 },
-    { subject: "Art", score: 88, students: 105 },
-  ]);
-
-  // Fetch real data if needed
   useEffect(() => {
-    setSchoolPerformanceData([
-      {
-        id: "Average Score",
-        data: [
-          { x: "Term 1", y: 69 },
-          { x: "Term 2", y: 66 },
-          { x: "Term 3", y: 70 },
-        ],
-      },
-      {
-        id: "Top Performer",
-        data: [
-          { x: "Term 1", y: 75 },
-          { x: "Term 2", y: 78 },
-          { x: "Term 3", y: 80 },
-        ],
-      },
-    ]);
+    fetchReportData();
+  }, [fetchReportData]);
 
-    setGradeDistributionData([
-      { id: "A", value: 35, color: "#4cceac" },
-      { id: "B", value: 28, color: "#6870fa" },
-      { id: "C", value: 20, color: "#db4f4a" },
-      { id: "D", value: 12, color: "#e25f52" },
-      { id: "F", value: 5, color: "#e2726e" },
-    ]);
-    setAttendanceTrendsData([
-      { month: "Jan", present: 95, absent: 5 },
-      { month: "Feb", present: 92, absent: 8 },
-      { month: "Mar", present: 98, absent: 2 },
-      { month: "Apr", present: 96, absent: 4 },
-      { month: "May", present: 94, absent: 6 },
-    ]);
-    setSubjectPerformanceData([
-      { subject: "Mathematics", score: 85, students: 120 },
-      { subject: "English", score: 78, students: 115 },
-      { subject: "Science", score: 82, students: 118 },
-      { subject: "History", score: 75, students: 110 },
-      { subject: "Art", score: 88, students: 105 },
-    ]);
-    // Example: fetch reports data
-    // apiRequest.get('/reports/school-performance').then(res => setSchoolPerformanceData(res.data));
-  }, []);
+  const scopedStudentIds = useMemo(
+    () => new Set(scopedStudents.map(studentIdOf).filter(Boolean)),
+    [scopedStudents],
+  );
+  const allowedStudents = useMemo(() => {
+    if (isHeadteacher) return allStudents;
+    if (isTeacher) {
+      return allStudents.filter((student) =>
+        scopedStudentIds.has(studentIdOf(student)),
+      );
+    }
+    if (isFamily) {
+      const linkedIds = new Set([
+        ...familyStudentIds(user),
+        ...[user?.id, user?._id, user?.userId].filter(Boolean).map(normalized),
+      ]);
+      return allStudents.filter((student) => {
+        const ownerIds = [
+          student.userId?._id || student.userId?.id || student.userId,
+          student.parentId,
+          student.guardianId,
+          student.parent?._id || student.parent?.id,
+          student.guardian?._id || student.guardian?.id,
+        ]
+          .filter(Boolean)
+          .map(normalized);
+        return (
+          linkedIds.has(studentIdOf(student)) ||
+          ownerIds.some((id) => linkedIds.has(id))
+        );
+      });
+    }
+    return [];
+  }, [allStudents, isHeadteacher, isTeacher, isFamily, scopedStudentIds, user]);
 
-  if (!theme) return <Box p={3}>Loading...</Box>;
+  const classOptions = useMemo(
+    () =>
+      classes.filter(
+        (schoolClass) =>
+          !isTeacher ||
+          teacherAssignments.some((assignment) =>
+            sameReference(assignment.classId, schoolClass),
+          ),
+      ),
+    [classes, isTeacher, teacherAssignments],
+  );
+  const selectedClass = classOptions.find((item) => item.id === classFilter);
+  const streamOptions = useMemo(() => {
+    const relevantClasses = selectedClass ? [selectedClass] : classOptions;
+    const streams = new Set();
+    relevantClasses.forEach((schoolClass) => {
+      const classAssignments = teacherAssignments.filter((assignment) =>
+        sameReference(assignment.classId, schoolClass),
+      );
+      if (
+        !isTeacher ||
+        classAssignments.some((assignment) => !assignment.stream)
+      ) {
+        (schoolClass.streams || []).forEach((stream) => streams.add(stream));
+      } else {
+        classAssignments.forEach((assignment) => {
+          if (assignment.stream) streams.add(assignment.stream);
+        });
+      }
+    });
+    return [...streams];
+  }, [selectedClass, classOptions, isTeacher, teacherAssignments]);
 
-  if (!theme) return <Box p={3}>Loading...</Box>;
+  const getCurrentReport = useCallback(
+    (student) =>
+      (Array.isArray(student.reports) ? student.reports : []).find(
+        (report) =>
+          String(report.academicYear) === String(academicConfig.academicYear) &&
+          termName(report.term) === termName(academicConfig.currentTerm),
+      ),
+    [academicConfig.academicYear, academicConfig.currentTerm],
+  );
 
-  const chartTheme = {
-    axis: {
-      ticks: {
-        text: {
-          fill: colors.grey[100],
+  const filteredStudents = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return allowedStudents.filter((student) => {
+      if (isFamily && getCurrentReport(student)?.status !== "Issued") {
+        return false;
+      }
+      const studentClass = student.classLevel || student.class || "";
+      if (
+        classFilter &&
+        normalized(studentClass) !== normalized(selectedClass?.name)
+      ) {
+        return false;
+      }
+      if (
+        streamFilter &&
+        normalized(student.stream) !== normalized(streamFilter)
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      return [
+        student.name,
+        student.admissionNumber,
+        studentClass,
+        student.stream,
+      ].some((value) => String(value || "").toLowerCase().includes(query));
+    });
+  }, [
+    allowedStudents,
+    classFilter,
+    selectedClass,
+    streamFilter,
+    search,
+    isFamily,
+    getCurrentReport,
+  ]);
+
+  const visibleResults = useMemo(() => {
+    const visibleStudentsById = new Map(
+      allowedStudents.map((student) => [studentIdOf(student), student]),
+    );
+    return results.filter((result) => {
+      const student = visibleStudentsById.get(resultStudentId(result));
+      if (!student) return false;
+      if (!isTeacher) return true;
+      const studentClass = classes.find(
+        (schoolClass) =>
+          normalized(schoolClass.name) ===
+          normalized(student.classLevel || student.class),
+      );
+      return teacherAssignments.some((assignment) => {
+        if (!sameReference(assignment.classId, studentClass)) return false;
+        if (
+          assignment.stream &&
+          normalized(assignment.stream) !== normalized(student.stream)
+        ) {
+          return false;
+        }
+        const assignedSubject = subjects.find((subject) =>
+          sameReference(assignment.subjectId, subject),
+        );
+        return Boolean(
+          assignedSubject &&
+            (normalized(result.subject) === normalized(assignedSubject.name) ||
+              normalized(result.subject) === normalized(assignedSubject.code) ||
+              sameReference(result.subject, assignedSubject)),
+        );
+      });
+    });
+  }, [results, allowedStudents, isTeacher, classes, teacherAssignments, subjects]);
+
+  const getStudentResults = useCallback(
+    (student) => {
+      const id = studentIdOf(student);
+      const currentResults = visibleResults.filter(
+        (result) =>
+          resultStudentId(result) === id &&
+          String(result.year) === String(academicConfig.academicYear) &&
+          termName(result.term) === termName(academicConfig.currentTerm),
+      );
+      if (!isTeacher) return currentResults;
+      const assignments = teacherAssignments.filter((assignment) =>
+        sameReference(
+          assignment.classId,
+          classes.find((item) =>
+            normalized(item.name) ===
+            normalized(student.classLevel || student.class),
+          ),
+        ),
+      );
+      const allowedSubjects = assignments
+        .map((assignment) =>
+          subjects.find((item) => sameReference(assignment.subjectId, item)),
+        )
+        .filter(Boolean);
+      return currentResults.filter((result) =>
+        allowedSubjects.some(
+          (subject) =>
+            normalized(result.subject) === normalized(subject.name) ||
+            normalized(result.subject) === normalized(subject.code) ||
+            sameReference(result.subject, subject),
+        ),
+      );
+    },
+    [
+      visibleResults,
+      academicConfig.academicYear,
+      academicConfig.currentTerm,
+      isTeacher,
+      teacherAssignments,
+      classes,
+      subjects,
+    ],
+  );
+
+  const persistReportStatus = async (student, status) => {
+    const now = new Date().toISOString();
+    const existing = student.reports || [];
+    const currentIndex = existing.findIndex(
+      (report) =>
+        String(report.academicYear) === String(academicConfig.academicYear) &&
+        termName(report.term) === termName(academicConfig.currentTerm),
+    );
+    const currentReport = {
+      ...(currentIndex >= 0 ? existing[currentIndex] : {}),
+      academicYear: String(academicConfig.academicYear),
+      term: termName(academicConfig.currentTerm),
+      status,
+      ...(status === "Issued"
+        ? { issuedAt: now, cancelledAt: undefined }
+        : { cancelledAt: now }),
+    };
+    const nextReports =
+      currentIndex >= 0
+        ? existing.map((report, index) =>
+            index === currentIndex ? currentReport : report,
+          )
+        : [...existing, currentReport];
+    const response = await apiRequest.put(
+      `/api/admin/update-student/${student._id || student.id}`,
+      { reports: nextReports },
+    );
+    if (!response.data?.student) {
+      throw new Error(response.data?.message || "Report status was not saved.");
+    }
+    return response.data.student;
+  };
+
+  const runStatusUpdates = async (targetStudents, status, actionKey) => {
+    if (!targetStudents.length) {
+      setError("No students match the selected report scope.");
+      return;
+    }
+    setBusy(actionKey);
+    setError("");
+    setNotice("");
+    const settled = await Promise.allSettled(
+      targetStudents.map((student) => persistReportStatus(student, status)),
+    );
+    const updatedById = new Map();
+    let failed = 0;
+    settled.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        updatedById.set(studentIdOf(result.value), result.value);
+      } else {
+        failed += 1;
+      }
+      if (result.status === "rejected") {
+        console.error(
+          `Failed to ${status.toLowerCase()} report for ${targetStudents[index].name}:`,
+          result.reason,
+        );
+      }
+    });
+    if (updatedById.size) {
+      setAllStudents((current) =>
+        current.map(
+          (student) =>
+            updatedById.get(studentIdOf(student)) || student,
+        ),
+      );
+    }
+    setNotice(
+      `${updatedById.size} report${updatedById.size === 1 ? "" : "s"} ${status.toLowerCase()}${failed ? `; ${failed} could not be updated` : ""}.`,
+    );
+    if (failed) {
+      setError(
+        "Some report statuses could not be saved. Check the affected students and retry.",
+      );
+    }
+    setBusy("");
+  };
+
+  const issueAllReports = () => {
+    if (!isHeadteacher) return;
+    runStatusUpdates(allStudents, "Issued", "issue-all");
+  };
+
+  const cancelFilteredReports = () => {
+    if (!isHeadteacher) return;
+    if (!classFilter && !streamFilter) {
+      setError("Select a class or stream before cancelling reports.");
+      return;
+    }
+    const targetStudents = allStudents.filter((student) => {
+      const studentClass = student.classLevel || student.class || "";
+      return (
+        getCurrentReport(student)?.status === "Issued" &&
+        (!classFilter ||
+          normalized(studentClass) === normalized(selectedClass?.name)) &&
+        (!streamFilter ||
+          normalized(student.stream) === normalized(streamFilter))
+      );
+    });
+    if (!targetStudents.length) {
+      setError("There are no issued reports in the selected class or stream.");
+      return;
+    }
+    runStatusUpdates(targetStudents, "Cancelled", "cancel-filter");
+  };
+
+  const handleStudentReportToggle = (student) => {
+    const current = getCurrentReport(student);
+    runStatusUpdates(
+      [student],
+      current?.status === "Issued" ? "Cancelled" : "Issued",
+      studentIdOf(student),
+    );
+  };
+
+  const analytics = useMemo(() => {
+    const studentsById = new Map(
+      allowedStudents.map((student) => [studentIdOf(student), student]),
+    );
+    const activeYearResults = visibleResults.filter(
+      (result) => String(result.year) === String(academicConfig.academicYear),
+    );
+    const termResults = activeYearResults.filter(
+      (result) => termName(result.term) === termName(academicConfig.currentTerm),
+    );
+    const classStats = classOptions.map((schoolClass) => {
+      const classResults = termResults.filter(
+        (result) => {
+          const student =
+            studentsById.get(resultStudentId(result)) || result.student;
+          return (
+            normalized(studentClassName(student)) ===
+            normalized(schoolClass.name)
+          );
         },
+      );
+      const studentScores = new Map();
+      classResults.forEach((result) => {
+        const id = resultStudentId(result);
+        if (!id) return;
+        const score = Number(result.score);
+        if (!Number.isFinite(score)) return;
+        const scores = studentScores.get(id) || [];
+        scores.push(score);
+        studentScores.set(id, scores);
+      });
+      const averages = [...studentScores.values()].map(
+        (scores) =>
+          scores.reduce((sum, score) => sum + score, 0) / scores.length,
+      );
+      const average = averages.length
+        ? averages.reduce((sum, value) => sum + value, 0) / averages.length
+        : null;
+      const passed = averages.filter(
+        (value) => value >= Number(schoolClass.passMark ?? 50),
+      ).length;
+      return {
+        name: schoolClass.name,
+        passMark: Number(schoolClass.passMark ?? 50),
+        average,
+        students: averages.length,
+        passRate: averages.length ? (passed / averages.length) * 100 : null,
+      };
+    });
+    const overallStudents = new Map();
+    termResults.forEach((result) => {
+      const id = resultStudentId(result);
+      if (!id) return;
+      const score = Number(result.score);
+      if (!Number.isFinite(score)) return;
+      const studentEntry = overallStudents.get(id) || {
+        scores: [],
+        className: studentClassName(
+          studentsById.get(id) || result.student,
+        ),
+      };
+      studentEntry.scores.push(score);
+      overallStudents.set(id, studentEntry);
+    });
+    const overallAverages = [...overallStudents.values()].map(
+      ({ scores, className }) => ({
+        average: scores.reduce((sum, score) => sum + score, 0) / scores.length,
+        className,
+      }),
+    );
+    const passedStudents = overallAverages.filter(
+      (student) => {
+        const schoolClass = classOptions.find(
+          (item) => normalized(item.name) === normalized(student.className),
+        );
+        return student.average >= Number(schoolClass?.passMark ?? 50);
       },
-      legend: {
-        text: {
-          fill: colors.grey[100],
-        },
-      },
-    },
-    grid: {
-      line: {
-        stroke: colors.grey[700],
-      },
-    },
-    legends: {
-      text: {
-        fill: colors.grey[100],
-      },
-    },
+    ).length;
+    const terms = ["Term 1", "Term 2", "Term 3"].map((label) => {
+      const scores = activeYearResults
+        .filter((result) => termName(result.term) === label)
+        .map((result) => Number(result.score))
+        .filter(Number.isFinite);
+      return {
+        label,
+        average: scores.length
+          ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+          : null,
+      };
+    });
+    const topClass = classStats
+      .filter((item) => item.average !== null)
+      .sort((left, right) => right.average - left.average)[0];
+    return {
+      classStats,
+      overallAverage: overallAverages.length
+        ? overallAverages.reduce((sum, student) => sum + student.average, 0) /
+          overallAverages.length
+        : null,
+      passRate: overallAverages.length
+        ? (passedStudents / overallAverages.length) * 100
+        : null,
+      topClass: topClass || null,
+      terms,
+    };
+  }, [
+    visibleResults,
+    allowedStudents,
+    academicConfig.academicYear,
+    academicConfig.currentTerm,
+    classOptions,
+  ]);
+
+  const selectedReportStatus = selectedStudent
+    ? getCurrentReport(selectedStudent)
+    : null;
+  const selectedStudentResults = selectedStudent
+    ? getStudentResults(selectedStudent)
+    : [];
+  const reportAverage = selectedStudentResults.length
+    ? selectedStudentResults.reduce(
+        (sum, result) => sum + Number(result.score || 0),
+        0,
+      ) / selectedStudentResults.length
+    : null;
+  const activeReportType =
+    selectedReportType ||
+    (isALevelStudent(selectedStudent) ? "A-Level" : "O-Level");
+  const selectedStudentId = studentIdOf(selectedStudent);
+  const selectedPreviousPeriod = previousPeriod(
+    academicConfig.academicYear,
+    academicConfig.currentTerm,
+  );
+  const selectedPreviousResults = selectedStudent
+    ? visibleResults.filter(
+        (result) =>
+          resultStudentId(result) === selectedStudentId &&
+          String(result.year) === selectedPreviousPeriod.year &&
+          termName(result.term) === selectedPreviousPeriod.term,
+      )
+    : [];
+  const principalResults = selectedStudentResults.filter(
+    (result) => !isSubsidiaryResult(subjects, result),
+  );
+  const priorPrincipalResults = selectedPreviousResults.filter(
+    (result) => !isSubsidiaryResult(subjects, result),
+  );
+  const principalAverage = principalResults.length
+    ? principalResults.reduce((sum, result) => sum + Number(result.score || 0), 0) /
+      principalResults.length
+    : null;
+  const priorPrincipalAverage = priorPrincipalResults.length
+    ? priorPrincipalResults.reduce(
+        (sum, result) => sum + Number(result.score || 0),
+        0,
+      ) / priorPrincipalResults.length
+    : null;
+  const subsidiaryResults = selectedStudentResults.filter((result) =>
+    isSubsidiaryResult(subjects, result),
+  );
+  const priorSubsidiaryResults = selectedPreviousResults.filter((result) =>
+    isSubsidiaryResult(subjects, result),
+  );
+  const subsidiaryPasses = subsidiaryResults.filter((result) =>
+    passedSubject(subjects, result),
+  ).length;
+  const priorSubsidiaryPasses = priorSubsidiaryResults.filter((result) =>
+    passedSubject(subjects, result),
+  ).length;
+  const subsidiarySubjectsConfigured =
+    subsidiaryResults.length > 0 || priorSubsidiaryResults.length > 0;
+  const pointValues = selectedStudentResults.map((result) =>
+    pointsForResult(subjects, result),
+  );
+  const totalPoints =
+    pointValues.length && pointValues.every((value) => value !== null)
+      ? pointValues.reduce((sum, value) => sum + value, 0)
+      : null;
+  const selectedClassRoster = selectedStudent
+    ? allStudents.filter(
+        (student) =>
+          normalized(studentClassName(student)) ===
+          normalized(studentClassName(selectedStudent)),
+      )
+    : [];
+  const selectedClassAverages = new Map();
+  const selectedRosterIds = new Set(
+    selectedClassRoster.map(studentIdOf).filter(Boolean),
+  );
+  const selectedScores = new Map();
+  visibleResults.forEach((result) => {
+    if (
+      String(result.year) !== String(academicConfig.academicYear) ||
+      termName(result.term) !== termName(academicConfig.currentTerm)
+    ) {
+      return;
+    }
+    const id = resultStudentId(result);
+    if (!selectedRosterIds.has(id)) return;
+    const score = Number(result.score);
+    if (!Number.isFinite(score)) return;
+    const scores = selectedScores.get(id) || [];
+    scores.push(score);
+    selectedScores.set(id, scores);
+  });
+  selectedScores.forEach((scores, id) => {
+    selectedClassAverages.set(
+      id,
+      scores.reduce((sum, score) => sum + score, 0) / scores.length,
+    );
+  });
+  const selectedStudentAverage = selectedClassAverages.get(selectedStudentId);
+  const selectedClassPosition =
+    selectedStudentAverage === undefined
+      ? null
+      : 1 +
+        [...selectedClassAverages.values()].filter(
+          (value) => value > selectedStudentAverage,
+        ).length;
+
+  const renderTrend = (delta, unit) => {
+    if (delta === null || !Number.isFinite(delta)) {
+      return <Typography variant="caption" color="text.secondary">No previous-term comparison</Typography>;
+    }
+    const increased = delta >= 0;
+    const TrendIcon = increased ? TrendingUpIcon : TrendingDownIcon;
+    return (
+      <Stack direction="row" spacing={0.5} alignItems="center">
+        <TrendIcon color={increased ? "success" : "error"} fontSize="small" />
+        <Typography
+          variant="caption"
+          color={increased ? "success.main" : "error.main"}
+          fontWeight={700}
+        >
+          {increased ? "+" : ""}
+          {delta.toFixed(unit === "passes" ? 0 : 1)} {unit} vs previous term
+        </Typography>
+      </Stack>
+    );
   };
 
   return (
-    <Box p={3}>
-      <Box mb={3}>
-        <Typography variant="h3" fontWeight="bold" mb={1}>
-          {isStudent ? "My Reports" : "Reports & Analytics"}
-        </Typography>
-        <Typography variant="h6" color="text.secondary">
-          {isStudent
-            ? "View your academic performance and progress reports."
-            : "Comprehensive analytics and reports for school management."}
-        </Typography>
-      </Box>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Header
+        title={isFamily ? "My Reports" : "Reports & Analytics"}
+        subtitle={
+          isFamily
+            ? "View your issued academic report."
+            : "Issue student reports and review school performance."
+        }
+      />
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {notice && <Alert severity={error ? "warning" : "success"} sx={{ mb: 2 }}>{notice}</Alert>}
 
-      <Grid container spacing={3}>
-        {/* School Performance Trend */}
-        {!isStudent && (
-          <Grid item xs={12} md={8}>
-            <Card sx={{ backgroundColor: colors.primary[400] }}>
-              <CardContent>
-                <Typography variant="h6" mb={2} color={colors.grey[100]}>
-                  School Performance Trends
+      {!isFamily && (
+        <Paper sx={{ mb: 2, borderRadius: 3, overflow: "hidden" }}>
+          <Tabs value={tab} onChange={(_, value) => setTab(value)}>
+            <Tab label="Reports" />
+            <Tab label="Analytics" />
+          </Tabs>
+        </Paper>
+      )}
+
+      {!isFamily && tab === 1 ? (
+        <Stack spacing={3}>
+          <Grid container spacing={3}>
+            {[
+              {
+                label: "Whole-school average",
+                value: analytics.overallAverage,
+              },
+              { label: "Pass rate", value: analytics.passRate },
+              {
+                label: "Top-performing class",
+                value: analytics.topClass
+                  ? `${analytics.topClass.name} · ${analytics.topClass.average.toFixed(1)}%`
+                  : null,
+              },
+            ].map((item) => (
+              <Grid item xs={12} sm={6} md={4} key={item.label}>
+                <Card sx={{ borderRadius: 3, height: "100%" }}>
+                  <CardContent>
+                    <Typography variant="body2" color="text.secondary">
+                      {item.label}
+                    </Typography>
+                    <Typography variant="h5" fontWeight={800} sx={{ mt: 1 }}>
+                      {item.value === null
+                        ? "No results yet"
+                        : typeof item.value === "number"
+                          ? `${item.value.toFixed(1)}%`
+                          : item.value}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
+
+          <Grid container spacing={3}>
+            <Grid item xs={12} md={7}>
+              <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 3, height: "100%" }}>
+                <Typography variant="h6" fontWeight={700} sx={{ mb: 2 }}>
+                  Class-by-Class Average Performance
                 </Typography>
-                <Box height={350}>
-                  <ResponsiveLine
-                    data={schoolPerformanceData}
-                    theme={chartTheme}
-                    margin={{ top: 50, right: 110, bottom: 50, left: 60 }}
-                    xScale={{ type: "point" }}
-                    yScale={{
-                      type: "linear",
-                      min: "auto",
-                      max: "auto",
-                      stacked: false,
-                      reverse: false,
-                    }}
-                    yFormat=" >-.2f"
-                    axisTop={null}
-                    axisRight={null}
-                    axisBottom={{
-                      tickSize: 5,
-                      tickPadding: 5,
-                      tickRotation: 0,
-                      legend: "Term",
-                      legendOffset: 36,
-                      legendPosition: "middle",
-                    }}
-                    axisLeft={{
-                      tickSize: 5,
-                      tickPadding: 5,
-                      tickRotation: 0,
-                      legend: "Score (%)",
-                      legendOffset: -40,
-                      legendPosition: "middle",
-                    }}
-                    pointSize={10}
-                    pointColor={{ theme: "background" }}
-                    pointBorderWidth={2}
-                    pointBorderColor={{ from: "serieColor" }}
-                    pointLabelYOffset={-12}
-                    useMesh={true}
-                    legends={[
-                      {
-                        anchor: "bottom-right",
-                        direction: "column",
-                        justify: false,
-                        translateX: 100,
-                        translateY: 0,
-                        itemsSpacing: 0,
-                        itemDirection: "left-to-right",
-                        itemWidth: 80,
-                        itemHeight: 20,
-                        itemOpacity: 0.75,
-                        symbolSize: 12,
-                        symbolShape: "circle",
-                        symbolBorderColor: "rgba(0, 0, 0, .5)",
-                        effects: [
-                          {
-                            on: "hover",
-                            style: {
-                              itemBackground: "rgba(0, 0, 0, .03)",
-                              itemOpacity: 1,
+                <Stack spacing={2}>
+                  {analytics.classStats.map((item) => (
+                    <Tooltip
+                      key={item.name}
+                      title={
+                        item.average === null
+                          ? "No results for this class and active term"
+                          : `${item.students} students · ${item.average.toFixed(1)}% average`
+                      }
+                    >
+                      <Box>
+                        <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.6 }}>
+                          <Typography variant="body2" fontWeight={600}>{item.name}</Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {item.average === null ? "No results" : `${item.average.toFixed(1)}%`}
+                          </Typography>
+                        </Stack>
+                        <LinearProgress
+                          variant="determinate"
+                          value={item.average || 0}
+                          sx={{
+                            height: 10,
+                            borderRadius: 99,
+                            "& .MuiLinearProgress-bar": {
+                              borderRadius: 99,
+                              bgcolor:
+                                item.average !== null &&
+                                item.average >= item.passMark
+                                  ? "#16a34a"
+                                  : "#4f46e5",
                             },
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-        )}
-
-        {/* Grade Distribution */}
-        <Grid item xs={12} md={isStudent ? 12 : 4}>
-          <Card sx={{ backgroundColor: colors.primary[400] }}>
-            <CardContent>
-              <Typography variant="h6" mb={2} color={colors.grey[100]}>
-                {isStudent
-                  ? "Grade Distribution"
-                  : "Overall Grade Distribution"}
-              </Typography>
-              <Box height={isStudent ? 350 : 350}>
-                <ResponsivePie
-                  data={gradeDistributionData}
-                  theme={chartTheme}
-                  margin={{ top: 40, right: 80, bottom: 80, left: 80 }}
-                  innerRadius={0.5}
-                  padAngle={0.7}
-                  cornerRadius={3}
-                  activeOuterRadiusOffset={8}
-                  colors={(d) => d.color}
-                  borderWidth={1}
-                  borderColor={{
-                    from: "color",
-                    modifiers: [["darker", 0.2]],
-                  }}
-                  arcLinkLabelsSkipAngle={10}
-                  arcLinkLabelsTextColor={colors.grey[100]}
-                  arcLinkLabelsThickness={2}
-                  arcLinkLabelsColor={{ from: "color" }}
-                  arcLabelsSkipAngle={10}
-                  arcLabelsTextColor={{
-                    from: "color",
-                    modifiers: [["darker", 2]],
-                  }}
-                  legends={[
-                    {
-                      anchor: "bottom",
-                      direction: "row",
-                      justify: false,
-                      translateX: 0,
-                      translateY: 56,
-                      itemsSpacing: 0,
-                      itemWidth: 60,
-                      itemHeight: 18,
-                      itemTextColor: colors.grey[100],
-                      itemDirection: "left-to-right",
-                      itemOpacity: 1,
-                      symbolSize: 18,
-                      symbolShape: "circle",
-                    },
-                  ]}
-                />
-              </Box>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Attendance Trends */}
-        <Grid item xs={12} md={6}>
-          <Card sx={{ backgroundColor: colors.primary[400] }}>
-            <CardContent>
-              <Typography variant="h6" mb={2} color={colors.grey[100]}>
-                Attendance Trends
-              </Typography>
-              <Box height={300}>
-                <ResponsiveBar
-                  data={attendanceTrendsData}
-                  keys={["present", "absent"]}
-                  indexBy="month"
-                  theme={chartTheme}
-                  margin={{ top: 50, right: 130, bottom: 50, left: 60 }}
-                  padding={0.3}
-                  valueScale={{ type: "linear" }}
-                  indexScale={{ type: "band", round: true }}
-                  colors={{ scheme: "nivo" }}
-                  borderColor={{
-                    from: "color",
-                    modifiers: [["darker", 1.6]],
-                  }}
-                  axisTop={null}
-                  axisRight={null}
-                  axisBottom={{
-                    tickSize: 5,
-                    tickPadding: 5,
-                    tickRotation: 0,
-                    legend: "Month",
-                    legendPosition: "middle",
-                    legendOffset: 32,
-                  }}
-                  axisLeft={{
-                    tickSize: 5,
-                    tickPadding: 5,
-                    tickRotation: 0,
-                    legend: "Percentage",
-                    legendPosition: "middle",
-                    legendOffset: -40,
-                  }}
-                  labelSkipWidth={12}
-                  labelSkipHeight={12}
-                  labelTextColor={{
-                    from: "color",
-                    modifiers: [["darker", 1.6]],
-                  }}
-                  legends={[
-                    {
-                      dataFrom: "keys",
-                      anchor: "bottom-right",
-                      direction: "column",
-                      justify: false,
-                      translateX: 120,
-                      translateY: 0,
-                      itemsSpacing: 2,
-                      itemWidth: 100,
-                      itemHeight: 20,
-                      itemDirection: "left-to-right",
-                      itemOpacity: 0.85,
-                      symbolSize: 20,
-                      effects: [
-                        {
-                          on: "hover",
-                          style: {
-                            itemOpacity: 1,
-                          },
-                        },
-                      ],
-                    },
-                  ]}
-                  animate={true}
-                />
-              </Box>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Subject Performance */}
-        {!isStudent && (
-          <Grid item xs={12} md={6}>
-            <Card sx={{ backgroundColor: colors.primary[400] }}>
-              <CardContent>
-                <Typography variant="h6" mb={2} color={colors.grey[100]}>
-                  Subject Performance
+                          }}
+                        />
+                      </Box>
+                    </Tooltip>
+                  ))}
+                  {!analytics.classStats.length && (
+                    <Typography color="text.secondary">No classes are configured.</Typography>
+                  )}
+                </Stack>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} md={5}>
+              <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 3, height: "100%" }}>
+                <Typography variant="h6" fontWeight={700} sx={{ mb: 2 }}>
+                  Whole-School Overall Performance
                 </Typography>
-                <Box height={300}>
-                  <ResponsiveBar
-                    data={subjectPerformanceData.map((item) => ({
-                      subject: item.subject.split(" ")[0], // Shorten for display
-                      score: item.score,
-                      students: item.students,
-                    }))}
-                    keys={["score"]}
-                    indexBy="subject"
-                    theme={chartTheme}
-                    margin={{ top: 50, right: 130, bottom: 50, left: 60 }}
-                    padding={0.3}
-                    valueScale={{ type: "linear" }}
-                    indexScale={{ type: "band", round: true }}
-                    colors={{ scheme: "paired" }}
-                    borderColor={{
-                      from: "color",
-                      modifiers: [["darker", 1.6]],
-                    }}
-                    axisTop={null}
-                    axisRight={null}
-                    axisBottom={{
-                      tickSize: 5,
-                      tickPadding: 5,
-                      tickRotation: -45,
-                      legend: "Subject",
-                      legendPosition: "middle",
-                      legendOffset: 40,
-                    }}
-                    axisLeft={{
-                      tickSize: 5,
-                      tickPadding: 5,
-                      tickRotation: 0,
-                      legend: "Average Score",
-                      legendPosition: "middle",
-                      legendOffset: -40,
-                    }}
-                    labelSkipWidth={12}
-                    labelSkipHeight={12}
-                    labelTextColor={{
-                      from: "color",
-                      modifiers: [["darker", 1.6]],
-                    }}
-                  />
-                </Box>
-              </CardContent>
-            </Card>
+                <Stack spacing={2.5}>
+                  <Box>
+                    <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.6 }}>
+                      <Typography variant="body2">Pass rate</Typography>
+                      <Typography variant="body2" fontWeight={700}>
+                        {analytics.passRate === null ? "—" : `${analytics.passRate.toFixed(1)}%`}
+                      </Typography>
+                    </Stack>
+                    <LinearProgress
+                      variant="determinate"
+                      value={analytics.passRate || 0}
+                      sx={{ height: 10, borderRadius: 99 }}
+                    />
+                  </Box>
+                  <Divider />
+                  <Typography variant="subtitle2">Term-over-term average · {academicConfig.academicYear}</Typography>
+                  {analytics.terms.map((item) => (
+                    <Tooltip
+                      key={item.label}
+                      title={item.average === null ? "No recorded results" : `${item.average.toFixed(1)}% average`}
+                    >
+                      <Box>
+                        <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.6 }}>
+                          <Typography variant="body2">{item.label}</Typography>
+                          <Typography variant="body2" fontWeight={700}>
+                            {item.average === null ? "No results" : `${item.average.toFixed(1)}%`}
+                          </Typography>
+                        </Stack>
+                        <LinearProgress
+                          variant="determinate"
+                          value={item.average || 0}
+                          sx={{ height: 8, borderRadius: 99, "& .MuiLinearProgress-bar": { borderRadius: 99 } }}
+                        />
+                      </Box>
+                    </Tooltip>
+                  ))}
+                </Stack>
+              </Paper>
+            </Grid>
           </Grid>
-        )}
+        </Stack>
+      ) : (
+        <>
+          {isHeadteacher && (
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1}
+              sx={{ mb: 2 }}
+            >
+              <Button
+                variant="contained"
+                startIcon={<CheckCircleOutlineOutlinedIcon />}
+                onClick={issueAllReports}
+                disabled={Boolean(busy) || !allStudents.length}
+              >
+                {busy === "issue-all" ? "Issuing…" : "Issue All Reports"}
+              </Button>
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<CancelOutlinedIcon />}
+                onClick={cancelFilteredReports}
+                disabled={Boolean(busy)}
+              >
+                {busy === "cancel-filter" ? "Cancelling…" : "Cancel Class/Stream Reports"}
+              </Button>
+            </Stack>
+          )}
 
-        {/* Student-specific Performance Summary */}
-        {isStudent && (
-          <Grid item xs={12}>
-            <Card sx={{ backgroundColor: colors.primary[400] }}>
-              <CardContent>
-                <Typography variant="h6" mb={2} color={colors.grey[100]}>
-                  Your Performance Summary
-                </Typography>
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <Box textAlign="center">
-                      <Typography variant="h4" color={colors.greenAccent[500]}>
-                        85%
-                      </Typography>
-                      <Typography variant="body2" color={colors.grey[100]}>
-                        Overall Average
-                      </Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <Box textAlign="center">
-                      <Typography variant="h4" color={colors.blueAccent[500]}>
-                        95%
-                      </Typography>
-                      <Typography variant="body2" color={colors.grey[100]}>
-                        Attendance Rate
-                      </Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <Box textAlign="center">
-                      <Typography variant="h4" color={colors.yellowAccent[500]}>
-                        12
-                      </Typography>
-                      <Typography variant="body2" color={colors.grey[100]}>
-                        Assignments Completed
-                      </Typography>
-                    </Box>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <Box textAlign="center">
-                      <Typography variant="h4" color={colors.redAccent[500]}>
-                        2
-                      </Typography>
-                      <Typography variant="body2" color={colors.grey[100]}>
-                        Missed Classes
-                      </Typography>
-                    </Box>
-                  </Grid>
+          <Card sx={{ borderRadius: 3, p: { xs: 2, md: 3 }, mb: 2 }}>
+            <Grid container spacing={2} alignItems="center">
+              {!isFamily && (
+                <Grid item xs={12} sm={4} md={3}>
+                  <FormControl fullWidth>
+                    <InputLabel id="reports-class-label">Class</InputLabel>
+                    <Select
+                      labelId="reports-class-label"
+                      label="Class"
+                      value={classFilter}
+                      onChange={(event) => {
+                        setClassFilter(event.target.value);
+                        setStreamFilter("");
+                      }}
+                    >
+                      <MenuItem value="">All classes</MenuItem>
+                      {classOptions.map((schoolClass) => (
+                        <MenuItem key={schoolClass.id} value={schoolClass.id}>
+                          {schoolClass.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
                 </Grid>
-              </CardContent>
-            </Card>
-          </Grid>
+              )}
+              {!isFamily && (
+                <Grid item xs={12} sm={4} md={3}>
+                  <FormControl fullWidth>
+                    <InputLabel id="reports-stream-label">Stream</InputLabel>
+                    <Select
+                      labelId="reports-stream-label"
+                      label="Stream"
+                      value={streamFilter}
+                      onChange={(event) => setStreamFilter(event.target.value)}
+                    >
+                      <MenuItem value="">All streams</MenuItem>
+                      {streamOptions.map((stream) => (
+                        <MenuItem key={stream} value={stream}>{stream}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+              )}
+              <Grid item xs={12} sm={isFamily ? 12 : 4} md={isFamily ? 12 : 6}>
+                <TextField
+                  fullWidth
+                  label="Search students"
+                  placeholder="Search name, admission number, class, or stream"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </Grid>
+            </Grid>
+          </Card>
+
+          <Card sx={{ borderRadius: 3, p: { xs: 1, md: 2 } }}>
+            <TableContainer sx={{ overflowX: "auto" }}>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Student</TableCell>
+                    <TableCell>Class</TableCell>
+                    <TableCell>Stream</TableCell>
+                    <TableCell>Report Status</TableCell>
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredStudents.map((student) => {
+                    const report = getCurrentReport(student);
+                    const issued = report?.status === "Issued";
+                    const canView = isHeadteacher || isTeacher || (isFamily && issued);
+                    return (
+                      <TableRow key={student._id || student.id} hover>
+                        <TableCell>
+                          <Typography fontWeight={600}>{student.name}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {student.admissionNumber || "No admission number"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>{student.classLevel || student.class || "—"}</TableCell>
+                        <TableCell>{student.stream || "—"}</TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={report?.status || "Draft"}
+                            color={
+                              issued
+                                ? "success"
+                                : report?.status === "Cancelled"
+                                  ? "warning"
+                                  : "default"
+                            }
+                          />
+                        </TableCell>
+                        <TableCell align="right">
+                          <Stack
+                            direction={{ xs: "column", sm: "row" }}
+                            spacing={1}
+                            justifyContent="flex-end"
+                          >
+                            <Button
+                              size="small"
+                              startIcon={<VisibilityOutlinedIcon />}
+                              disabled={!canView}
+                              onClick={() => {
+                                setSelectedReportType(
+                                  isALevelStudent(student) ? "A-Level" : "O-Level",
+                                );
+                                setSelectedStudent(student);
+                              }}
+                            >
+                              View
+                            </Button>
+                            {isHeadteacher && (
+                              <Button
+                                size="small"
+                                variant={issued ? "outlined" : "contained"}
+                                color={issued ? "error" : "primary"}
+                                onClick={() => handleStudentReportToggle(student)}
+                                disabled={Boolean(busy)}
+                              >
+                                {busy === studentIdOf(student)
+                                  ? "Saving…"
+                                  : issued
+                                    ? "Cancel"
+                                    : "Issue"}
+                              </Button>
+                            )}
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {!filteredStudents.length && (
+                    <TableRow>
+                      <TableCell colSpan={5} align="center" sx={{ py: 5, color: "text.secondary" }}>
+                        {isFamily
+                          ? "No issued report is available for this account yet."
+                          : "No students match the current filters."}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Card>
+        </>
+      )}
+
+      <Dialog
+        open={Boolean(selectedStudent)}
+        onClose={() => setSelectedStudent(null)}
+        fullWidth
+        maxWidth="md"
+      >
+        {selectedStudent && (
+          <>
+            <DialogTitle className="report-preview-toolbar">
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Box>
+                  <Typography variant="h6" fontWeight={800}>
+                    {selectedStudent.name} · Academic Report
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Academic Report · {academicConfig.academicYear} · {academicConfig.currentTerm}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Chip
+                    size="small"
+                    label={selectedReportStatus?.status || "Draft"}
+                    color={selectedReportStatus?.status === "Issued" ? "success" : "default"}
+                  />
+                  <FormControl size="small" sx={{ minWidth: 150 }}>
+                    <InputLabel id="preview-report-type-label">Report type</InputLabel>
+                    <Select
+                      labelId="preview-report-type-label"
+                      label="Report type"
+                      value={activeReportType}
+                      onChange={(event) => setSelectedReportType(event.target.value)}
+                    >
+                      <MenuItem value="O-Level">O-Level / Standard</MenuItem>
+                      <MenuItem value="A-Level">A-Level</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Stack>
+              </Stack>
+            </DialogTitle>
+            <DialogContent dividers>
+              <style>
+                {`@media print {
+                  body * { visibility: hidden !important; }
+                  #printable-report-card, #printable-report-card * { visibility: visible !important; }
+                  #printable-report-card { position: fixed; inset: 0; width: 100%; padding: 24px; }
+                  .report-preview-toolbar, .MuiBackdrop-root { display: none !important; }
+                  .MuiDialog-paper { box-shadow: none !important; overflow: visible !important; }
+                }`}
+              </style>
+              <Box id="printable-report-card">
+                <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
+                  <Grid container spacing={2} alignItems="center">
+                    <Grid item xs={12} md={2} sx={{ textAlign: { xs: "center", md: "left" } }}>
+                      <Avatar
+                        variant="rounded"
+                        src={schoolProfile.logo || undefined}
+                        alt={schoolProfile.name || "School logo"}
+                        sx={{ width: 76, height: 76, mx: { xs: "auto", md: 0 }, bgcolor: "primary.main" }}
+                      >
+                        {String(schoolProfile.name || "S").charAt(0).toUpperCase()}
+                      </Avatar>
+                    </Grid>
+                    <Grid item xs={12} md={7} sx={{ textAlign: { xs: "center", md: "left" } }}>
+                      <Typography variant="h5" fontWeight={800}>
+                        {schoolProfile.name || "School"}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {schoolProfile.address || "School address"}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        Email: {schoolProfile.email || "—"} · Tel: {schoolProfile.tel || schoolProfile.phone || "—"}
+                      </Typography>
+                    </Grid>
+                    <Grid item xs={12} md={3}>
+                      <Stack direction="row" spacing={1.5} alignItems="center" justifyContent={{ xs: "center", md: "flex-end" }}>
+                        <Avatar
+                          src={selectedStudent.photo || undefined}
+                          alt={selectedStudent.name || "Student photo"}
+                          sx={{ width: 68, height: 68 }}
+                        />
+                        <Box>
+                          <Typography fontWeight={800}>{selectedStudent.name}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            Adm. No: {selectedStudent.admissionNumber || "—"}
+                          </Typography>
+                        </Box>
+                      </Stack>
+                    </Grid>
+                    <Grid item xs={12}><Divider /></Grid>
+                    <Grid item xs={6} sm={4}>
+                      <Typography variant="caption" color="text.secondary">Class / Stream</Typography>
+                      <Typography fontWeight={700}>
+                        {studentClassName(selectedStudent) || "—"} / {selectedStudent.stream || "—"}
+                      </Typography>
+                    </Grid>
+                    {schoolType === "secondary" && (
+                      <Grid item xs={6} sm={4}>
+                        <Typography variant="caption" color="text.secondary">Subject Combination</Typography>
+                        <Typography fontWeight={700}>{selectedStudent.combination || "—"}</Typography>
+                      </Grid>
+                    )}
+                    <Grid item xs={6} sm={4}>
+                      <Typography variant="caption" color="text.secondary">Reporting Period</Typography>
+                      <Typography fontWeight={700}>
+                        {academicConfig.currentTerm} · {academicConfig.academicYear}
+                      </Typography>
+                    </Grid>
+                  </Grid>
+                </Paper>
+                {activeReportType === "A-Level" ? (
+                  <Grid container spacing={2} sx={{ mb: 2 }}>
+                    <Grid item xs={12} md={4}>
+                      <Paper variant="outlined" sx={{ p: 2, height: "100%" }}>
+                        <Typography variant="body2" color="text.secondary">Principal Subjects Progress</Typography>
+                        <Typography variant="h5" fontWeight={800} sx={{ my: 1 }}>
+                          {principalAverage === null ? "—" : `${principalAverage.toFixed(1)}%`}
+                        </Typography>
+                        {renderTrend(
+                          principalAverage === null || priorPrincipalAverage === null
+                            ? null
+                            : principalAverage - priorPrincipalAverage,
+                          "pts",
+                        )}
+                      </Paper>
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <Paper variant="outlined" sx={{ p: 2, height: "100%" }}>
+                        <Typography variant="body2" color="text.secondary">Subsidiary Passes Progress</Typography>
+                        <Typography variant="h5" fontWeight={800} sx={{ my: 1 }}>
+                          {!subsidiarySubjectsConfigured
+                            ? "—"
+                            : `${subsidiaryPasses} ${subsidiaryPasses === 1 ? "pass" : "passes"}`}
+                        </Typography>
+                        {subsidiarySubjectsConfigured
+                          ? renderTrend(
+                              selectedPreviousResults.length
+                                ? subsidiaryPasses - priorSubsidiaryPasses
+                                : null,
+                              "passes",
+                            )
+                          : <Typography variant="caption" color="text.secondary">No subsidiary subject results configured</Typography>}
+                      </Paper>
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <Paper variant="outlined" sx={{ p: 2, height: "100%" }}>
+                        <Typography variant="body2" color="text.secondary">Total Points Scored</Typography>
+                        <Typography variant="h4" fontWeight={900} sx={{ my: 1 }}>
+                          {totalPoints === null ? "—" : totalPoints}
+                        </Typography>
+                        {totalPoints === null && (
+                          <Typography variant="caption" color="text.secondary">
+                            Add grade points to the subject grading scale.
+                          </Typography>
+                        )}
+                      </Paper>
+                    </Grid>
+                  </Grid>
+                ) : (
+                  <Paper variant="outlined" sx={{ display: "inline-flex", p: 1.5, mb: 2 }}>
+                    <Chip
+                      color="primary"
+                      label={
+                        selectedClassPosition === null
+                          ? "Class position unavailable"
+                          : `Position: ${selectedClassPosition} out of ${selectedClassRoster.length}`
+                      }
+                    />
+                  </Paper>
+                )}
+                <TableContainer component={Paper} variant="outlined">
+                  <Table>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Subject Name</TableCell>
+                        <TableCell>{activeReportType === "A-Level" ? "Score" : "Marks / Score"}</TableCell>
+                        <TableCell>Grade</TableCell>
+                        <TableCell>Subject Teacher Remark</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {selectedStudentResults.map((result) => {
+                        const { grade, remark } = gradeForResult(subjects, result);
+                        return (
+                          <TableRow key={result._id || `${result.subject}-${result.score}`}>
+                            <TableCell>
+                              {subjectRecordFor(subjects, result)?.name ||
+                                (typeof result.subject === "string" ? result.subject : "—")}
+                            </TableCell>
+                            <TableCell>{result.score}%</TableCell>
+                            <TableCell>{grade}</TableCell>
+                            <TableCell>{remark}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                      {!selectedStudentResults.length && (
+                        <TableRow>
+                          <TableCell colSpan={4} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                            No results are recorded for this reporting period.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+                <Stack
+                  direction="row"
+                  justifyContent="flex-end"
+                  sx={{ mt: 2 }}
+                >
+                  <Chip
+                    icon={<AssessmentOutlinedIcon />}
+                    label={
+                      reportAverage === null
+                        ? "Average: —"
+                        : `Average: ${reportAverage.toFixed(1)}%`
+                    }
+                    color="primary"
+                    variant="outlined"
+                  />
+                </Stack>
+                <Paper variant="outlined" sx={{ mt: 3, p: { xs: 2, md: 3 } }}>
+                  <Grid container spacing={2} alignItems="flex-end">
+                    <Grid item xs={12} sm={4}>
+                      <Typography variant="caption" color="text.secondary">Active Academic Year</Typography>
+                      <Typography fontWeight={700}>{academicConfig.academicYear}</Typography>
+                    </Grid>
+                    <Grid item xs={12} sm={4}>
+                      <Typography variant="caption" color="text.secondary">Headteacher</Typography>
+                      <Typography fontWeight={700}>
+                        {schoolProfile.headteacherName || schoolProfile.headteacher?.name || "Headteacher"}
+                      </Typography>
+                    </Grid>
+                    <Grid item xs={12} sm={4}>
+                      {schoolProfile.headteacherSignature ? (
+                        <Box
+                          component="img"
+                          src={schoolProfile.headteacherSignature}
+                          alt="Headteacher signature"
+                          sx={{ maxWidth: "100%", height: 48, objectFit: "contain" }}
+                        />
+                      ) : (
+                        <Box sx={{ borderBottom: "1px solid", borderColor: "text.primary", height: 40 }} />
+                      )}
+                      <Typography variant="caption" color="text.secondary">Headteacher&apos;s Signature</Typography>
+                    </Grid>
+                  </Grid>
+                </Paper>
+              </Box>
+            </DialogContent>
+            <DialogActions className="report-preview-toolbar" sx={{ p: 2 }}>
+              <Button onClick={() => setSelectedStudent(null)}>Close</Button>
+              <Button
+                variant="contained"
+                startIcon={<PrintOutlinedIcon />}
+                onClick={() => window.print()}
+              >
+                Print Report
+              </Button>
+            </DialogActions>
+          </>
         )}
-      </Grid>
+      </Dialog>
     </Box>
   );
 };
