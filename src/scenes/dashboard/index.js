@@ -1,5 +1,6 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useMemo } from "react";
 import {
+  Alert,
   Avatar,
   Box,
   Button,
@@ -13,11 +14,8 @@ import {
   List,
   ListItem,
   ListItemText,
-  MenuItem,
   Paper,
-  Select,
-  Tab,
-  Tabs,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -39,299 +37,275 @@ import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import { useNavigate } from "react-router-dom";
 import Header from "../../components/Header";
 import { AuthContext } from "../../context/AuthContext";
-import { apiRequest } from "../../api";
-import useClasses from "../../hooks/useClasses";
+import { useSchool } from "../../context/SchoolContext";
 import useAttendance from "../../hooks/useAttendance";
 
-const PRIMARY_CLASSES = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"];
-const SECONDARY_CLASSES = ["S1", "S2", "S3", "S4", "S5", "S6"];
+const EMPTY_LIST = [];
 
-const fallbackAdmissions = [
-  {
-    id: 1,
-    name: "Amina Nakato",
-    classLevel: "P5",
-    level: "Primary",
-    admissionDate: "2026-11-24",
-    feeStatus: "Paid",
-    admissionNumber: "EP-2601",
-  },
-  {
-    id: 2,
-    name: "Brian Okello",
-    classLevel: "S3",
-    level: "Secondary",
-    admissionDate: "2026-11-22",
-    feeStatus: "Partial",
-    admissionNumber: "EP-2598",
-  },
-  {
-    id: 3,
-    name: "Grace Auma",
-    classLevel: "P2",
-    level: "Primary",
-    admissionDate: "2026-11-20",
-    feeStatus: "Pending",
-    admissionNumber: "EP-2594",
-  },
-  {
-    id: 4,
-    name: "Daniel Mugisha",
-    classLevel: "S6",
-    level: "Secondary",
-    admissionDate: "2026-11-18",
-    feeStatus: "Paid",
-    admissionNumber: "EP-2589",
-  },
-  {
-    id: 5,
-    name: "Ruth Namazzi",
-    classLevel: "P7",
-    level: "Primary",
-    admissionDate: "2026-11-16",
-    feeStatus: "Paid",
-    admissionNumber: "EP-2582",
-  },
-];
-
-const fallbackCapacity = {
-  Primary: [
-    { name: "P1", students: 38, capacity: 42, attendance: 96 },
-    { name: "P2", students: 40, capacity: 42, attendance: 94 },
-    { name: "P3", students: 36, capacity: 42, attendance: 92 },
-    { name: "P4", students: 39, capacity: 42, attendance: 95 },
-    { name: "P5", students: 41, capacity: 42, attendance: 91 },
-    { name: "P6", students: 37, capacity: 42, attendance: 93 },
-    { name: "P7", students: 35, capacity: 42, attendance: 97 },
-  ],
-  Secondary: [
-    { name: "S1", students: 44, capacity: 48, attendance: 93 },
-    { name: "S2", students: 46, capacity: 48, attendance: 95 },
-    { name: "S3", students: 42, capacity: 48, attendance: 90 },
-    { name: "S4", students: 45, capacity: 48, attendance: 94 },
-    { name: "S5", students: 40, capacity: 48, attendance: 92 },
-    { name: "S6", students: 38, capacity: 48, attendance: 96 },
-  ],
+const normalizeId = (value) => {
+  const id =
+    value && typeof value === "object"
+      ? value._id || value.id || value.userId
+      : value;
+  return String(id || "").trim();
 };
 
-const subjectSets = {
-  Primary: [
-    "English",
-    "Mathematics",
-    "Science",
-    "Social Studies",
-    "ICT",
-    "Creative Arts",
-  ],
-  Secondary: [
-    "English",
-    "Mathematics",
-    "Physics",
-    "Chemistry",
-    "Biology",
-    "History",
-    "Geography",
-    "ICT",
-  ],
+const normalizeClassName = (value) =>
+  String(
+    value && typeof value === "object"
+      ? value.name || value.classLevel || ""
+      : value || "",
+  )
+    .replace(/[\s.-]/g, "")
+    .toLowerCase();
+
+const getStudentClass = (student) =>
+  student?.classLevel || student?.class?.name || student?.class || "";
+
+const getFeeAmount = (schoolClass, feeStructures) => {
+  const keys = [schoolClass?.id, schoolClass?._id, schoolClass?.name].filter(
+    Boolean,
+  );
+  const feeKey = keys.find((key) =>
+    Object.prototype.hasOwnProperty.call(feeStructures || {}, key),
+  );
+  if (!feeKey) return null;
+  const amount = Number(feeStructures[feeKey]);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
 };
 
-const notices = [
-  {
-    title: "Mid-term academic reports",
-    detail: "Publish class reports by Friday",
-    date: "Nov 27",
-    icon: <CampaignOutlinedIcon />,
-  },
-  {
-    title: "Parents' engagement meeting",
-    detail: "Main hall · 9:00 AM",
-    date: "Dec 02",
-    icon: <EventOutlinedIcon />,
-  },
-  {
-    title: "Inter-house sports day",
-    detail: "Staff briefing at 2:30 PM",
-    date: "Dec 08",
-    icon: <EventOutlinedIcon />,
-  },
-];
+const getMessageType = (message) => {
+  const configuredType = String(message?.type || message?.category || "")
+    .trim()
+    .toLowerCase();
+  if (configuredType.includes("event")) return "Upcoming Event";
+  if (configuredType.includes("activ")) return "Activity";
+  if (configuredType.includes("update")) return "Update";
+
+  const text = `${message?.title || ""} ${message?.content || ""}`;
+  if (/\b(upcoming|event|meeting|sports day)\b/i.test(text)) {
+    return "Upcoming Event";
+  }
+  if (/\b(admitted|completed|submitted|recorded|promoted)\b/i.test(text)) {
+    return "Activity";
+  }
+  return "Update";
+};
 
 const Dashboard = () => {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
-  const { classesData } = useClasses();
-  const attendance = useAttendance(user);
-  const { setSelectedClass } = attendance;
-  const attendanceRecords = attendance.attendanceRecords;
+  const {
+    academicConfig,
+    classes: contextClasses,
+    dataLoading,
+    error,
+    feeLedger,
+    feeStructures,
+    messageError,
+    messages: contextMessages,
+    schoolProfile,
+    schoolType,
+    students: contextStudents,
+    subjects: contextSubjects,
+    teachers: contextTeachers,
+  } = useSchool();
+  const { attendanceRecords: rawAttendanceRecords } = useAttendance(user);
 
-  const [levelFilter, setLevelFilter] = useState("All Levels");
-  const [capacityLevel, setCapacityLevel] = useState("Primary");
-  const [dashboardData, setDashboardData] = useState({
-    students: [],
-    teachers: [],
-    subjects: [],
-  });
+  const classes = Array.isArray(contextClasses) ? contextClasses : EMPTY_LIST;
+  const students = Array.isArray(contextStudents) ? contextStudents : EMPTY_LIST;
+  const teachers = Array.isArray(contextTeachers) ? contextTeachers : EMPTY_LIST;
+  const subjects = Array.isArray(contextSubjects) ? contextSubjects : EMPTY_LIST;
+  const attendanceRecords = Array.isArray(rawAttendanceRecords)
+    ? rawAttendanceRecords
+    : EMPTY_LIST;
+  const messages = Array.isArray(contextMessages) ? contextMessages : EMPTY_LIST;
+  const schoolLevel = schoolType === "secondary" ? "Secondary" : "Primary";
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      if (!user?.school_name) return;
-
-      const [studentsResult, subjectsResult, teachersResult] =
-        await Promise.allSettled([
-          apiRequest.get(
-            `/api/admin/students/${encodeURIComponent(user.school_name)}?page=1&limit=1000`,
-          ),
-          apiRequest.get("/api/subjects"),
-          user?.school_id
-            ? apiRequest.get(
-                `/api/admin/admins/${encodeURIComponent(user.school_id)}`,
-              )
-            : Promise.resolve({ data: {} }),
-        ]);
-
-      const students =
-        studentsResult.status === "fulfilled"
-          ? studentsResult.value.data?.students || []
-          : [];
-      const subjects =
-        subjectsResult.status === "fulfilled"
-          ? subjectsResult.value.data?.subjects ||
-            subjectsResult.value.data ||
-            []
-          : [];
-      const teachers =
-        teachersResult.status === "fulfilled"
-          ? teachersResult.value.data?.admins ||
-            teachersResult.value.data?.teachers ||
-            []
-          : [];
-
-      setDashboardData({ students, teachers, subjects });
-    };
-
-    fetchDashboardData();
-  }, [user?.school_name, user?.school_id]);
-
-  useEffect(() => {
-    setSelectedClass(capacityLevel === "Primary" ? "P1" : "S1");
-  }, [capacityLevel, setSelectedClass]);
-
-  const students = useMemo(
-    () => (dashboardData.students.length > 0 ? dashboardData.students : []),
-    [dashboardData.students],
-  );
-
-  const filteredStudents = useMemo(() => {
-    if (levelFilter === "All Levels") return students;
-    const levelName = levelFilter.startsWith("Primary")
-      ? "Primary"
-      : "Secondary";
-    return students.filter((student) => {
-      const classLevel = String(student.classLevel || student.class || "");
-      return levelName === "Primary"
-        ? PRIMARY_CLASSES.includes(classLevel)
-        : SECONDARY_CLASSES.includes(classLevel);
+  const feeSummary = useMemo(() => {
+    const feeLedgerByStudent = new Map();
+    (Array.isArray(feeLedger) ? feeLedger : []).forEach((entry) => {
+      const studentId = normalizeId(entry?.studentId || entry?.student);
+      const amount = Number(entry?.amount);
+      if (!studentId || !Number.isFinite(amount) || amount <= 0) return;
+      feeLedgerByStudent.set(
+        studentId,
+        (feeLedgerByStudent.get(studentId) || 0) + amount,
+      );
     });
-  }, [students, levelFilter]);
 
-  const totalStudents =
-    levelFilter === "All Levels"
-      ? filteredStudents.length || 2460
-      : filteredStudents.length ||
-        (levelFilter.startsWith("Primary") ? 1510 : 950);
+    let expectedTotal = 0;
+    let paidTotal = 0;
+    students.forEach((student) => {
+      const studentClass = classes.find(
+        (schoolClass) =>
+          normalizeClassName(schoolClass.name) ===
+          normalizeClassName(getStudentClass(student)),
+      );
+      const expected = getFeeAmount(studentClass, feeStructures);
+      if (expected === null) return;
 
-  const teachingStaff = dashboardData.teachers.length || 184;
-  const activeSubjects = dashboardData.subjects.length || 24;
-  const feeCollection = 78.4;
+      expectedTotal += expected;
+      const studentId = normalizeId(student._id || student.id);
+      const ledgerPaid = feeLedgerByStudent.get(studentId);
+      const storedBalance = Number(student.feesBalance);
+      const paid =
+        ledgerPaid !== undefined
+          ? ledgerPaid
+          : Number.isFinite(storedBalance) && storedBalance > 0
+            ? Math.max(0, expected - storedBalance)
+            : 0;
+      paidTotal += Math.min(expected, paid);
+    });
 
-  const capacityRows = useMemo(() => {
-    const classNames =
-      capacityLevel === "Primary" ? PRIMARY_CLASSES : SECONDARY_CLASSES;
-    const apiByName = new Map(
-      classesData.map((item) => [String(item.name), item.studentCount]),
-    );
-    return classNames.map((name, index) => {
-      const count = apiByName.get(name);
-      const fallback = fallbackCapacity[capacityLevel][index];
-      const liveAttendance =
-        attendanceRecords.length > 0
-          ? Math.round(
-              (attendanceRecords.filter((record) => record.status === "present")
-                .length /
-                attendanceRecords.length) *
-                100,
-            )
-          : fallback.attendance;
+    return {
+      expectedTotal,
+      paidTotal,
+      percentage:
+        expectedTotal > 0
+          ? Math.min(100, (paidTotal / expectedTotal) * 100)
+          : null,
+      feeLedgerByStudent,
+    };
+  }, [classes, feeLedger, feeStructures, students]);
+
+  const classRows = useMemo(() => {
+    const attendanceByStudent = new Map();
+    attendanceRecords.forEach((record) => {
+      const studentId = normalizeId(record.studentId || record.student);
+      if (studentId) {
+        attendanceByStudent.set(
+          studentId,
+          String(record.status || "").toLowerCase(),
+        );
+      }
+    });
+
+    return classes.map((schoolClass) => {
+      const enrolledStudents = students.filter(
+        (student) =>
+          normalizeClassName(getStudentClass(student)) ===
+          normalizeClassName(schoolClass.name),
+      );
+      const enrolledIds = new Set(
+        enrolledStudents
+          .map((student) => normalizeId(student._id || student.id))
+          .filter(Boolean),
+      );
+      const recordedStatuses = [...attendanceByStudent.entries()]
+        .filter(([studentId]) => enrolledIds.has(studentId))
+        .map(([, status]) => status);
+      const attended = recordedStatuses.filter(
+        (status) => status === "present" || status === "late",
+      ).length;
 
       return {
-        name,
-        students: count || fallback.students,
-        capacity: fallback.capacity,
-        attendance: liveAttendance,
+        name: schoolClass.name,
+        enrolled: enrolledStudents.length,
+        attendance:
+          recordedStatuses.length > 0
+            ? Math.round((attended / recordedStatuses.length) * 100)
+            : null,
       };
     });
-  }, [capacityLevel, classesData, attendanceRecords]);
+  }, [attendanceRecords, classes, students]);
 
-  const admissions = useMemo(() => {
-    const mapped = students
-      .filter((student) => student.createdAt || student.admissionDate)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt || b.admissionDate || 0) -
-          new Date(a.createdAt || a.admissionDate || 0),
-      )
-      .slice(0, 5)
-      .map((student, index) => {
-        const classLevel = String(student.classLevel || student.class || "P1");
-        const level = PRIMARY_CLASSES.includes(classLevel)
-          ? "Primary"
-          : "Secondary";
-        return {
-          id: student._id || index,
-          name: student.name || student.fullName || "New Student",
-          classLevel,
-          level,
-          admissionDate: (
-            student.createdAt ||
-            student.admissionDate ||
-            ""
-          ).slice(0, 10),
-          feeStatus: student.feeStatus || "Pending",
-          admissionNumber: student.admissionNumber || `EP-${2600 - index}`,
-        };
-      });
-    return mapped.length > 0 ? mapped : fallbackAdmissions;
-  }, [students]);
+  const admissions = useMemo(
+    () =>
+      [...students]
+        .sort((left, right) => {
+          const leftDate = new Date(
+            left.createdAt || left.admissionDate || 0,
+          ).getTime();
+          const rightDate = new Date(
+            right.createdAt || right.admissionDate || 0,
+          ).getTime();
+          return (
+            (Number.isFinite(rightDate) ? rightDate : 0) -
+            (Number.isFinite(leftDate) ? leftDate : 0)
+          );
+        })
+        .slice(0, 5)
+        .map((student) => {
+          const schoolClass = classes.find(
+            (item) =>
+              normalizeClassName(item.name) ===
+              normalizeClassName(getStudentClass(student)),
+          );
+          const expected = getFeeAmount(schoolClass, feeStructures);
+          const studentId = normalizeId(student._id || student.id);
+          const ledgerPaid = feeSummary.feeLedgerByStudent.get(studentId);
+          const storedBalance = Number(student.feesBalance);
+          const paid =
+            ledgerPaid !== undefined
+              ? ledgerPaid
+              : expected !== null &&
+                  Number.isFinite(storedBalance) &&
+                  storedBalance > 0
+                ? Math.max(0, expected - storedBalance)
+                : 0;
+          let feeStatus = "Not configured";
+          if (expected !== null) {
+            feeStatus =
+              expected === 0 || paid >= expected
+                ? "Paid"
+                : paid > 0
+                  ? "Partial"
+                  : "Pending";
+          }
+
+          return {
+            id: student._id || student.id || student.admissionNumber || student.name,
+            name: student.name || student.fullName || "Unnamed student",
+            classLevel: getStudentClass(student) || "—",
+            admissionDate: student.admissionDate || student.createdAt || "",
+            admissionNumber: student.admissionNumber || "—",
+            feeStatus,
+          };
+        }),
+    [classes, feeStructures, feeSummary.feeLedgerByStudent, students],
+  );
+
+  const recentMessages = useMemo(
+    () =>
+      [...messages]
+        .sort(
+          (left, right) =>
+            new Date(right.createdAt || 0).getTime() -
+            new Date(left.createdAt || 0).getTime(),
+        )
+        .slice(0, 5),
+    [messages],
+  );
 
   const kpis = [
     {
       title: "Total Students",
-      value: totalStudents.toLocaleString(),
-      trend: "+8.2%",
+      value: dataLoading ? "—" : students.length.toLocaleString(),
       icon: <SchoolOutlinedIcon />,
       avatarBg: "#eef2ff",
       avatarColor: "#4f46e5",
     },
     {
       title: "Teaching Staff",
-      value: teachingStaff.toLocaleString(),
-      trend: "+2.1%",
+      value: dataLoading ? "—" : teachers.length.toLocaleString(),
       icon: <GroupOutlinedIcon />,
       avatarBg: "#ecfeff",
       avatarColor: "#0284c7",
     },
     {
-      title: "Active Subjects",
-      value: activeSubjects.toLocaleString(),
-      trend: "+3 subjects",
+      title: "Configured Subjects",
+      value: dataLoading ? "—" : subjects.length.toLocaleString(),
       icon: <MenuBookOutlinedIcon />,
       avatarBg: "#f0fdf4",
       avatarColor: "#16a34a",
     },
     {
       title: "Term Fee Collection",
-      value: `${feeCollection}%`,
-      trend: "+5.6%",
+      value:
+        dataLoading || feeSummary.percentage === null
+          ? "—"
+          : `${feeSummary.percentage.toFixed(1)}%`,
       icon: <AccountBalanceWalletOutlinedIcon />,
       avatarBg: "#fff7ed",
       avatarColor: "#ea580c",
@@ -341,15 +315,35 @@ const Dashboard = () => {
   const feeChipColor = (status) => {
     if (status === "Paid") return { bgcolor: "#dcfce7", color: "#166534" };
     if (status === "Partial") return { bgcolor: "#fef3c7", color: "#92400e" };
-    return { bgcolor: "#fee2e2", color: "#991b1b" };
+    if (status === "Pending") return { bgcolor: "#fee2e2", color: "#991b1b" };
+    return { bgcolor: "#f1f5f9", color: "#475569" };
+  };
+
+  const messageTypeColor = (type) => {
+    if (type === "Upcoming Event") return "info";
+    if (type === "Activity") return "success";
+    return "default";
+  };
+
+  const formatDate = (dateValue) => {
+    const date = new Date(dateValue);
+    return Number.isFinite(date.getTime())
+      ? date.toLocaleDateString()
+      : "Date unavailable";
   };
 
   return (
-    <Box sx={{ px: { xs: 2, sm: 3 }, pb: 4 }}>
+    <Box sx={{ p: { xs: 2, md: 3 }, overflowX: "hidden" }}>
       <Header
         title="Administration Dashboard"
-        subtitle="School operations overview"
+        subtitle="A live overview of your school's operations"
       />
+
+      {(error || messageError) && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {[error, messageError].filter(Boolean).join(" ")}
+        </Alert>
+      )}
 
       <Grid container spacing={3}>
         <Grid item xs={12}>
@@ -373,12 +367,22 @@ const Dashboard = () => {
                 Welcome back, {user?.name || "Administrator"}
               </Typography>
               <Typography sx={{ color: "rgba(255,255,255,0.78)", mb: 1.5 }}>
-                Here is what is happening across {user?.school || "your school"}{" "}
-                today.
+                {schoolProfile?.name || user?.school_name || "Your school"}
               </Typography>
               <Chip
-                label="Academic Term: 2026/2027"
+                label={`${academicConfig?.currentTerm || "Academic term"} · ${
+                  academicConfig?.academicYear || "Year unavailable"
+                }`}
                 sx={{
+                  bgcolor: "rgba(255,255,255,0.14)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255,255,255,0.18)",
+                }}
+              />
+              <Chip
+                label={schoolLevel}
+                sx={{
+                  ml: 1,
                   bgcolor: "rgba(255,255,255,0.14)",
                   color: "#ffffff",
                   border: "1px solid rgba(255,255,255,0.18)",
@@ -386,46 +390,19 @@ const Dashboard = () => {
               />
             </Box>
 
-            <Box
+            <Button
+              variant="contained"
+              startIcon={<AddOutlinedIcon />}
+              onClick={() => navigate("/students")}
               sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 1.5,
-                flexWrap: "wrap",
+                bgcolor: "#ffffff",
+                color: "#4f46e5",
+                boxShadow: "none",
+                "&:hover": { bgcolor: "#f8fafc" },
               }}
             >
-              <Select
-                size="small"
-                value={levelFilter}
-                onChange={(event) => setLevelFilter(event.target.value)}
-                sx={{
-                  minWidth: 190,
-                  bgcolor: "#ffffff",
-                  borderRadius: 2,
-                  color: "#0f172a",
-                  "& .MuiOutlinedInput-notchedOutline": {
-                    borderColor: "#e2e8f0",
-                  },
-                }}
-              >
-                <MenuItem value="All Levels">All Levels</MenuItem>
-                <MenuItem value="Primary (P1–P7)">Primary (P1–P7)</MenuItem>
-                <MenuItem value="Secondary (S1–S6)">Secondary (S1–S6)</MenuItem>
-              </Select>
-              <Button
-                variant="contained"
-                startIcon={<AddOutlinedIcon />}
-                onClick={() => navigate("/students")}
-                sx={{
-                  bgcolor: "#ffffff",
-                  color: "#4f46e5",
-                  boxShadow: "none",
-                  "&:hover": { bgcolor: "#f8fafc" },
-                }}
-              >
-                Admit Student
-              </Button>
-            </Box>
+              Admit Student
+            </Button>
           </Paper>
         </Grid>
 
@@ -433,34 +410,17 @@ const Dashboard = () => {
           <Grid item xs={12} sm={6} lg={3} key={kpi.title}>
             <Card sx={{ height: "100%" }}>
               <CardContent sx={{ p: 2.5 }}>
-                <Box
+                <Avatar
+                  variant="rounded"
                   sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
+                    width: 44,
+                    height: 44,
+                    bgcolor: kpi.avatarBg,
+                    color: kpi.avatarColor,
                   }}
                 >
-                  <Avatar
-                    variant="rounded"
-                    sx={{
-                      width: 44,
-                      height: 44,
-                      bgcolor: kpi.avatarBg,
-                      color: kpi.avatarColor,
-                    }}
-                  >
-                    {kpi.icon}
-                  </Avatar>
-                  <Chip
-                    label={kpi.trend}
-                    size="small"
-                    sx={{
-                      bgcolor: "#ecfdf5",
-                      color: "#15803d",
-                      fontWeight: 700,
-                    }}
-                  />
-                </Box>
+                  {kpi.icon}
+                </Avatar>
                 <Typography
                   variant="body2"
                   sx={{ color: "#64748b", mt: 2, mb: 0.5 }}
@@ -473,6 +433,12 @@ const Dashboard = () => {
                 >
                   {kpi.value}
                 </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {kpi.title === "Term Fee Collection" &&
+                  feeSummary.percentage === null
+                    ? "Fee requirements are not configured"
+                    : "Current school records"}
+                </Typography>
               </CardContent>
             </Card>
           </Grid>
@@ -481,77 +447,64 @@ const Dashboard = () => {
         <Grid item xs={12} md={7}>
           <Card sx={{ height: "100%" }}>
             <CardContent sx={{ p: 2.5 }}>
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  mb: 1,
-                }}
-              >
-                <Box>
-                  <Typography
-                    variant="h6"
-                    sx={{ fontWeight: 700, color: "#0f172a" }}
-                  >
-                    Class Capacity & Attendance
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: "#64748b" }}>
-                    Enrollment and today's attendance
-                  </Typography>
-                </Box>
+              <Box sx={{ mb: 2 }}>
+                <Typography
+                  variant="h6"
+                  sx={{ fontWeight: 700, color: "#0f172a" }}
+                >
+                  Class Capacity & Attendance
+                </Typography>
+                <Typography variant="body2" sx={{ color: "#64748b" }}>
+                  Enrollment and recorded attendance for today
+                </Typography>
               </Box>
-              <Tabs
-                value={capacityLevel}
-                onChange={(event, value) => setCapacityLevel(value)}
-                sx={{
-                  mb: 2,
-                  "& .MuiTab-root": { textTransform: "none", fontWeight: 700 },
-                }}
-              >
-                <Tab value="Primary" label="Primary (P1–P7)" />
-                <Tab value="Secondary" label="Secondary (S1–S6)" />
-              </Tabs>
-              <Box sx={{ display: "grid", gap: 2 }}>
-                {capacityRows.map((item) => (
-                  <Box key={item.name}>
-                    <Box
-                      sx={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        mb: 0.75,
-                      }}
-                    >
-                      <Typography
-                        sx={{ fontSize: 14, fontWeight: 700, color: "#334155" }}
+              {classRows.length ? (
+                <Box sx={{ display: "grid", gap: 2 }}>
+                  {classRows.map((item) => (
+                    <Box key={item.name}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "baseline",
+                          gap: 1,
+                          mb: 0.75,
+                        }}
                       >
-                        {item.name} · {item.students}/{item.capacity} students
-                      </Typography>
-                      <Typography
-                        sx={{ fontSize: 13, fontWeight: 700, color: "#4f46e5" }}
-                      >
-                        {item.attendance}% attendance
-                      </Typography>
-                    </Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={Math.min(
-                        100,
-                        (item.students / item.capacity) * 100,
-                      )}
-                      sx={{
-                        height: 8,
-                        borderRadius: 999,
-                        bgcolor: "#e2e8f0",
-                        "& .MuiLinearProgress-bar": {
+                        <Typography
+                          sx={{ fontSize: 14, fontWeight: 700, color: "#334155" }}
+                        >
+                          {item.name} · {item.enrolled} enrolled
+                        </Typography>
+                        <Typography
+                          sx={{ fontSize: 13, fontWeight: 700, color: "#4f46e5" }}
+                        >
+                          {item.attendance === null
+                            ? "No records"
+                            : `${item.attendance}% attendance`}
+                        </Typography>
+                      </Box>
+                      <LinearProgress
+                        variant="determinate"
+                        value={item.attendance || 0}
+                        sx={{
+                          height: 8,
                           borderRadius: 999,
-                          bgcolor: "#4f46e5",
-                        },
-                      }}
-                    />
-                  </Box>
-                ))}
-              </Box>
+                          bgcolor: "#e2e8f0",
+                          "& .MuiLinearProgress-bar": {
+                            borderRadius: 999,
+                            bgcolor: "#4f46e5",
+                          },
+                        }}
+                      />
+                    </Box>
+                  ))}
+                </Box>
+              ) : (
+                <Typography color="text.secondary">
+                  No {schoolLevel.toLowerCase()} classes have been configured.
+                </Typography>
+              )}
             </CardContent>
           </Card>
         </Grid>
@@ -570,42 +523,34 @@ const Dashboard = () => {
                 variant="h6"
                 sx={{ fontWeight: 700, color: "#0f172a", mb: 0.5 }}
               >
-                Configured Subjects by Level
+                Configured Subjects
               </Typography>
               <Typography variant="body2" sx={{ color: "#64748b", mb: 2 }}>
-                Subject sets available for scheduling
+                Subjects currently available to this school
               </Typography>
-
-              {Object.entries(subjectSets).map(([level, subjects]) => (
-                <Box key={level} sx={{ mb: 2 }}>
-                  <Typography
-                    sx={{
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: "#475569",
-                      mb: 1,
-                    }}
-                  >
-                    {level} ({level === "Primary" ? "P1–P7" : "S1–S6"})
-                  </Typography>
-                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                    {subjects.map((subject) => (
-                      <Chip
-                        key={subject}
-                        label={subject}
-                        size="small"
-                        sx={{ bgcolor: "#f1f5f9", color: "#475569" }}
-                      />
-                    ))}
-                  </Box>
+              {subjects.length ? (
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                  {subjects.map((subject) => (
+                    <Chip
+                      key={subject.id || subject._id || subject.code || subject.name}
+                      label={`${subject.code ? `${subject.code} · ` : ""}${
+                        subject.name || "Unnamed subject"
+                      }`}
+                      size="small"
+                      sx={{ bgcolor: "#f1f5f9", color: "#475569" }}
+                    />
+                  ))}
                 </Box>
-              ))}
-
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  No subjects are configured.
+                </Typography>
+              )}
               <Button
                 variant="outlined"
                 endIcon={<ArrowForwardOutlinedIcon />}
-                onClick={() => navigate("/exams-grades")}
-                sx={{ mt: "auto", alignSelf: "flex-start" }}
+                onClick={() => navigate("/settings")}
+                sx={{ mt: "auto", alignSelf: "flex-start", pt: 2 }}
               >
                 Manage Subjects
               </Button>
@@ -624,7 +569,7 @@ const Dashboard = () => {
                   Recent Student Admissions
                 </Typography>
                 <Typography variant="body2" sx={{ color: "#64748b" }}>
-                  Latest enrollment activity
+                  Latest enrolled students in {schoolLevel.toLowerCase()}
                 </Typography>
               </Box>
               <TableContainer>
@@ -639,72 +584,72 @@ const Dashboard = () => {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {admissions.map((student) => (
-                      <TableRow key={student.id} hover>
-                        <TableCell>
-                          <Typography
-                            sx={{
-                              fontWeight: 700,
-                              color: "#0f172a",
-                              fontSize: 14,
-                            }}
-                          >
-                            {student.name}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            sx={{ color: "#64748b" }}
-                          >
-                            {student.admissionNumber} ·{" "}
-                            {student.admissionDate || "Recent"}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ fontWeight: 600 }}>
-                          {student.classLevel}
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={student.level}
-                            size="small"
-                            sx={{
-                              bgcolor:
-                                student.level === "Primary"
-                                  ? "#eef2ff"
-                                  : "#ecfeff",
-                              color:
-                                student.level === "Primary"
-                                  ? "#4f46e5"
-                                  : "#0369a1",
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={student.feeStatus}
-                            size="small"
-                            sx={feeChipColor(student.feeStatus)}
-                          />
-                        </TableCell>
-                        <TableCell align="right">
-                          <IconButton
-                            size="small"
-                            aria-label={`View ${student.name}`}
-                            onClick={() => navigate("/students")}
-                            sx={{ color: "#64748b" }}
-                          >
-                            <VisibilityOutlinedIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton
-                            size="small"
-                            aria-label={`Edit ${student.name}`}
-                            onClick={() => navigate("/students")}
-                            sx={{ color: "#4f46e5" }}
-                          >
-                            <EditOutlinedIcon fontSize="small" />
-                          </IconButton>
+                    {admissions.length ? (
+                      admissions.map((student) => (
+                        <TableRow key={student.id} hover>
+                          <TableCell>
+                            <Typography
+                              sx={{
+                                fontWeight: 700,
+                                color: "#0f172a",
+                                fontSize: 14,
+                              }}
+                            >
+                              {student.name}
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: "#64748b" }}>
+                              {student.admissionNumber} ·{" "}
+                              {student.admissionDate
+                                ? formatDate(student.admissionDate)
+                                : "Date unavailable"}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 600 }}>
+                            {student.classLevel}
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label={schoolLevel}
+                              size="small"
+                              color={schoolType === "secondary" ? "info" : "primary"}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label={student.feeStatus}
+                              size="small"
+                              sx={feeChipColor(student.feeStatus)}
+                            />
+                          </TableCell>
+                          <TableCell align="right">
+                            <IconButton
+                              size="small"
+                              aria-label={`View ${student.name}`}
+                              onClick={() => navigate("/students")}
+                              sx={{ color: "#64748b" }}
+                            >
+                              <VisibilityOutlinedIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              aria-label={`Edit ${student.name}`}
+                              onClick={() => navigate("/students")}
+                              sx={{ color: "#4f46e5" }}
+                            >
+                              <EditOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center">
+                          {dataLoading
+                            ? "Loading student records..."
+                            : "No student admissions are available."}
                         </TableCell>
                       </TableRow>
-                    ))}
+                    )}
                   </TableBody>
                 </Table>
               </TableContainer>
@@ -715,57 +660,123 @@ const Dashboard = () => {
         <Grid item xs={12} lg={4}>
           <Card sx={{ height: "100%" }}>
             <CardContent sx={{ p: 0 }}>
-              <Box sx={{ p: 2.5, pb: 1 }}>
-                <Typography
-                  variant="h6"
-                  sx={{ fontWeight: 700, color: "#0f172a" }}
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                sx={{ p: 2.5, pb: 1 }}
+              >
+                <Box>
+                  <Typography
+                    variant="h6"
+                    sx={{ fontWeight: 700, color: "#0f172a" }}
+                  >
+                    School Notices & Upcoming Events
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Recent school messages and updates
+                  </Typography>
+                </Box>
+                <Button
+                  size="small"
+                  endIcon={<ArrowForwardOutlinedIcon />}
+                  onClick={() => navigate("/messages")}
                 >
-                  School Notices & Upcoming Events
-                </Typography>
-              </Box>
+                  View all
+                </Button>
+              </Stack>
               <List disablePadding>
-                {notices.map((notice, index) => (
-                  <Box key={notice.title}>
-                    {index > 0 && <Divider />}
-                    <ListItem
-                      sx={{ px: 2.5, py: 1.75 }}
-                      secondaryAction={
-                        <Typography
-                          variant="caption"
-                          sx={{ color: "#4f46e5", fontWeight: 700 }}
-                        >
-                          {notice.date}
-                        </Typography>
+                {recentMessages.length ? (
+                  recentMessages.map((message, index) => {
+                    const type = getMessageType(message);
+                    return (
+                      <Box key={message._id || message.id || `${message.title}-${index}`}>
+                        {index > 0 && <Divider />}
+                        <ListItem sx={{ px: 2.5, py: 1.75, alignItems: "flex-start" }}>
+                          <Avatar
+                            variant="rounded"
+                            sx={{
+                              width: 38,
+                              height: 38,
+                              mr: 1.5,
+                              bgcolor:
+                                type === "Upcoming Event" ? "#f0f9ff" : "#eef2ff",
+                              color:
+                                type === "Upcoming Event" ? "#0284c7" : "#4f46e5",
+                            }}
+                          >
+                            {type === "Upcoming Event" ? (
+                              <EventOutlinedIcon />
+                            ) : (
+                              <CampaignOutlinedIcon />
+                            )}
+                          </Avatar>
+                          <ListItemText
+                            primary={
+                              <Stack
+                                direction="row"
+                                alignItems="center"
+                                spacing={1}
+                                useFlexGap
+                                flexWrap="wrap"
+                              >
+                                <Typography
+                                  component="span"
+                                  sx={{ fontSize: 14, fontWeight: 700, color: "#0f172a" }}
+                                >
+                                  {message.title || "School update"}
+                                </Typography>
+                                <Chip
+                                  label={type}
+                                  size="small"
+                                  color={messageTypeColor(type)}
+                                  variant="outlined"
+                                />
+                              </Stack>
+                            }
+                            secondary={
+                              <>
+                                <Typography
+                                  component="span"
+                                  variant="body2"
+                                  sx={{
+                                    display: "block",
+                                    color: "#64748b",
+                                    mt: 0.5,
+                                    overflowWrap: "anywhere",
+                                  }}
+                                >
+                                  {message.content || "No additional details."}
+                                </Typography>
+                                <Typography
+                                  component="span"
+                                  variant="caption"
+                                  sx={{ display: "block", color: "#64748b", mt: 0.5 }}
+                                >
+                                  {formatDate(message.eventDate || message.createdAt)}
+                                </Typography>
+                              </>
+                            }
+                          />
+                        </ListItem>
+                      </Box>
+                    );
+                  })
+                ) : (
+                  <ListItem sx={{ px: 2.5, py: 2 }}>
+                    <ListItemText
+                      primary={
+                        messageError
+                          ? "Messages are unavailable."
+                          : "No school messages have been posted."
                       }
-                    >
-                      <Avatar
-                        variant="rounded"
-                        sx={{
-                          width: 38,
-                          height: 38,
-                          mr: 1.5,
-                          bgcolor: index === 0 ? "#eef2ff" : "#f0f9ff",
-                          color: index === 0 ? "#4f46e5" : "#0284c7",
-                        }}
-                      >
-                        {notice.icon}
-                      </Avatar>
-                      <ListItemText
-                        primary={notice.title}
-                        secondary={notice.detail}
-                        primaryTypographyProps={{
-                          fontSize: 14,
-                          fontWeight: 700,
-                          color: "#0f172a",
-                        }}
-                        secondaryTypographyProps={{
-                          fontSize: 12,
-                          color: "#64748b",
-                        }}
-                      />
-                    </ListItem>
-                  </Box>
-                ))}
+                      primaryTypographyProps={{
+                        variant: "body2",
+                        color: "text.secondary",
+                      }}
+                    />
+                  </ListItem>
+                )}
               </List>
             </CardContent>
           </Card>

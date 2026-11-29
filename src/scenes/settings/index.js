@@ -44,7 +44,8 @@ const Settings = () => {
     subjects,
     teacherAssignments,
     updateSubjects,
-    updateTeacherAssignments,
+    addTeacherAssignment,
+    removeTeacherAssignment,
     logActivity,
   } = useSchool();
   const canManage = isHeadteacher(user?.role);
@@ -99,8 +100,24 @@ const Settings = () => {
   }, [selectedSubject]);
 
   const selectedClass = classes.find((item) => item.id === allocation.classId);
+  const selectedTeacher = teachers.find(
+    (teacher) =>
+      String(teacher._id || teacher.id) === String(allocation.teacherId),
+  );
   const availableStreams = selectedClass?.streams || [];
-  const availableSubjects = subjects;
+  const teacherProfileSubjects = (
+    Array.isArray(selectedTeacher?.subjects)
+      ? selectedTeacher.subjects
+      : String(selectedTeacher?.subjects || "").split(",")
+  )
+    .map((subject) => String(subject).trim().toLowerCase());
+  const availableSubjects = subjects.filter((subject) =>
+    [subject.name, subject.code, subject.id]
+      .filter(Boolean)
+      .some((value) =>
+        teacherProfileSubjects.includes(String(value).trim().toLowerCase()),
+      ),
+  );
   const getTeacherName = (teacherId) => {
     const teacher = teachers.find((item) => String(item._id || item.id) === String(teacherId));
     return teacher?.name || String(teacherId || "Unassigned teacher");
@@ -178,13 +195,26 @@ const Settings = () => {
 
   const confirmDeleteSubject = async () => {
     if (!subjectToDelete) return;
+    const allocationsToRemove = teacherAssignments.filter(
+      (assignment) => assignment.subjectId === subjectToDelete.id,
+    );
+    try {
+      await Promise.all(
+        allocationsToRemove.map((assignment) =>
+          removeTeacherAssignment(assignment),
+        ),
+      );
+    } catch (allocationError) {
+      setFeedbackSeverity("error");
+      setFeedback(
+        allocationError.response?.data?.error ||
+          allocationError.message ||
+          "Teacher allocations for this subject could not be removed.",
+      );
+      return;
+    }
     updateSubjects((current) =>
       current.filter((subject) => subject.id !== subjectToDelete.id),
-    );
-    updateTeacherAssignments((current) =>
-      current.filter(
-        (assignment) => assignment.subjectId !== subjectToDelete.id,
-      ),
     );
     setDeleteSubjectOpen(false);
     try {
@@ -274,9 +304,17 @@ const Settings = () => {
       { min: "", max: "", grade: "", remark: "" },
     ]);
 
-  const addAllocation = () => {
+  const addAllocation = async () => {
     if (!allocation.teacherId || !allocation.classId || !allocation.subjectId) {
       setFeedback("Choose a teacher, class, and subject before adding an allocation.");
+      return;
+    }
+    const subject = availableSubjects.find(
+      (item) => item.id === allocation.subjectId,
+    );
+    if (!subject) {
+      setFeedbackSeverity("error");
+      setFeedback("Choose a subject listed on this teacher's profile.");
       return;
     }
     const exists = teacherAssignments.some(
@@ -290,36 +328,56 @@ const Settings = () => {
       setFeedback("That teacher allocation already exists.");
       return;
     }
-    updateTeacherAssignments((current) => [...current, { ...allocation }]);
-    setAllocation((current) => ({ ...current, subjectId: "" }));
-    logActivity(
-      `Assigned ${getTeacherName(allocation.teacherId)} to ${getClassName(allocation.classId)} (${getSubjectName(allocation.subjectId)})`,
-    )
-      .then(() => {
-        setFeedbackSeverity("success");
-        setFeedback("Teacher allocation added.");
-      })
-      .catch((activityError) => {
-        setFeedbackSeverity("error");
-        setFeedback(`Allocation saved, but the activity log could not be saved: ${activityError.message}`);
+    try {
+      await addTeacherAssignment({
+        ...allocation,
+        subjectName: subject.name,
+        subjectCode: subject.code,
       });
+    } catch (allocationError) {
+      setFeedbackSeverity("error");
+      setFeedback(
+        allocationError.response?.data?.error ||
+          allocationError.message ||
+          "Teacher allocation could not be saved.",
+      );
+      return;
+    }
+    setAllocation((current) => ({ ...current, subjectId: "" }));
+    try {
+      await logActivity(
+        `Assigned ${getTeacherName(allocation.teacherId)} to ${getClassName(allocation.classId)} (${getSubjectName(allocation.subjectId)})`,
+      );
+      setFeedbackSeverity("success");
+      setFeedback("Teacher allocation added.");
+    } catch (activityError) {
+      setFeedbackSeverity("error");
+      setFeedback(`Allocation saved, but the activity log could not be saved: ${activityError.message}`);
+    }
   };
 
-  const removeAllocation = (assignment) => {
-    updateTeacherAssignments((current) =>
-      current.filter((item) => item !== assignment),
-    );
-    logActivity(
-      `Removed teacher allocation for ${getTeacherName(assignment.teacherId)} from ${getClassName(assignment.classId)}`,
-    )
-      .then(() => {
-        setFeedbackSeverity("success");
-        setFeedback("Teacher allocation removed.");
-      })
-      .catch((activityError) => {
-        setFeedbackSeverity("error");
-        setFeedback(`Allocation removed, but the activity log could not be saved: ${activityError.message}`);
-      });
+  const removeAllocation = async (assignment) => {
+    try {
+      await removeTeacherAssignment(assignment);
+    } catch (allocationError) {
+      setFeedbackSeverity("error");
+      setFeedback(
+        allocationError.response?.data?.error ||
+          allocationError.message ||
+          "Teacher allocation could not be removed.",
+      );
+      return;
+    }
+    try {
+      await logActivity(
+        `Removed teacher allocation for ${getTeacherName(assignment.teacherId)} from ${getClassName(assignment.classId)}`,
+      );
+      setFeedbackSeverity("success");
+      setFeedback("Teacher allocation removed.");
+    } catch (activityError) {
+      setFeedbackSeverity("error");
+      setFeedback(`Allocation removed, but the activity log could not be saved: ${activityError.message}`);
+    }
   };
 
   return (

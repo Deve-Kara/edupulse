@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { apiRequest } from "../api";
@@ -17,9 +18,6 @@ const DEFAULT_GRADING_SCALE = [
   { min: 50, max: 59, grade: "C4", remark: "Credit" },
   { min: 0, max: 49, grade: "F", remark: "Needs Improvement" },
 ];
-
-const PRIMARY_CLASS_NAMES = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"];
-const SECONDARY_CLASS_NAMES = ["S1", "S2", "S3", "S4", "S5", "S6"];
 
 const normalizeRole = (role) => {
   if (role === "super-admin" || role === "admin" || role === "headteacher") {
@@ -51,6 +49,79 @@ const referenceMatches = (reference, record) => {
 const inferLevel = (className) =>
   /^p/i.test(String(className || "")) ? "Primary" : "Secondary";
 
+const normalizeSchoolType = (schoolType) =>
+  String(schoolType || "").toLowerCase() === "secondary"
+    ? "secondary"
+    : "primary";
+
+const getClassLevel = (schoolClass) => {
+  const level = String(schoolClass?.level || "").toLowerCase();
+  if (level === "primary" || level === "secondary") {
+    return level;
+  }
+  return inferLevel(schoolClass?.name).toLowerCase();
+};
+
+const filterClassesBySchoolType = (classes, schoolType) => {
+  const requiredLevel = normalizeSchoolType(schoolType);
+  return (Array.isArray(classes) ? classes : []).filter(
+    (schoolClass) => getClassLevel(schoolClass) === requiredLevel,
+  );
+};
+
+const createDefaultClasses = (schoolType) => {
+  if (normalizeSchoolType(schoolType) === "secondary") {
+    return [
+      ...["S1", "S2", "S3", "S4"].map((name) => ({
+        id: `default-secondary-${name.toLowerCase()}`,
+        name,
+        level: "Secondary",
+        section: "O'Level",
+        streams: ["NORTH", "EAST"],
+        passMark: 50,
+      })),
+      ...["S5", "S6"].map((name) => ({
+        id: `default-secondary-${name.toLowerCase()}`,
+        name,
+        level: "Secondary",
+        section: "A'Level",
+        streams: ["ARTS", "SCI"],
+        passMark: 50,
+      })),
+    ];
+  }
+  return ["Baby", "Middle", "Top", "P1", "P2", "P3", "P4", "P5", "P6", "P7"].map(
+    (name) => ({
+      id: `default-primary-${name.toLowerCase()}`,
+      name,
+      level: "Primary",
+      section: "Primary",
+      streams: ["NORTH", "EAST"],
+      passMark: 50,
+    }),
+  );
+};
+
+const normalizeApiClass = (schoolClass) => ({
+  ...schoolClass,
+  id: String(schoolClass._id || schoolClass.id),
+  streams: Array.isArray(schoolClass.streams) ? schoolClass.streams : [],
+  passMark: Number.isFinite(Number(schoolClass.passMark))
+    ? Number(schoolClass.passMark)
+    : 50,
+});
+
+const isSchoolConfiguredSubject = (subject, schoolId) => {
+  const owner =
+    subject?.schoolId ||
+    subject?.school_id ||
+    (typeof subject?.school === "object"
+      ? subject.school._id || subject.school.id
+      : subject?.school);
+  if (owner) return String(owner) === String(schoolId || "");
+  return /^subject-.+-\d+$/i.test(String(subject?.id || subject?._id || ""));
+};
+
 const getSchoolInitials = (name) =>
   String(name || "Edupulse School")
     .split(/\s+/)
@@ -60,44 +131,16 @@ const getSchoolInitials = (name) =>
     .join("")
     .toUpperCase() || "EDU";
 
-const createDefaultClasses = () =>
-  [...PRIMARY_CLASS_NAMES, ...SECONDARY_CLASS_NAMES].map((name) => ({
-    id: `class-${name.toLowerCase()}`,
-    name,
-    level: inferLevel(name),
-    streams: ["North", "South"],
-    passMark: 50,
-  }));
-
-const createDefaultSubjects = () => {
-  const subjectNames = [
-    ["English", "ENG"],
-    ["Mathematics", "MATH"],
-    ["Science", "SCI"],
-    ["Social Studies", "SST"],
-    ["ICT", "ICT"],
-    ["Creative Arts", "ART"],
-    ["Physics", "PHY"],
-    ["Chemistry", "CHEM"],
-    ["Biology", "BIO"],
-    ["History", "HIST"],
-    ["Geography", "GEO"],
-  ];
-
-  return subjectNames.map(([name, code]) => ({
-      id: `subject-${code.toLowerCase()}`,
-      name,
-      code,
-      gradingScale: DEFAULT_GRADING_SCALE,
-    }));
-};
-
 const createDefaultData = (user) => {
   const schoolName = user?.school_name || "Edupulse School";
+  const schoolType = normalizeSchoolType(
+    user?.schoolType || user?.school_type || "primary",
+  );
   return {
     schoolProfile: {
       name: schoolName,
       schoolId: user?.school_id || "",
+      schoolType,
       address: "",
       logo: "",
       email: user?.school_email || "",
@@ -110,11 +153,9 @@ const createDefaultData = (user) => {
       academicYear: "2026",
       currentTerm: "Term 1",
     },
-    schoolType: String(
-      user?.schoolType || user?.school_type || "primary",
-    ).toLowerCase(),
-    classes: createDefaultClasses(),
-    subjects: createDefaultSubjects(),
+    schoolType,
+    classes: createDefaultClasses(schoolType),
+    subjects: [],
     removedSubjectKeys: [],
     feeStructures: {},
     feeLedger: [],
@@ -174,28 +215,6 @@ const normalizeApiSubjects = (apiSubjects, currentSubjects, removedSubjectKeys =
   return { subjects: [...mergedSubjects.values()], idMap };
 };
 
-const mergeClassesWithStudents = (classes, students) => {
-  const byName = new Map(classes.map((item) => [item.name, item]));
-  (students || []).forEach((student) => {
-    const name = student.classLevel || student.class;
-    if (!name) return;
-    const existing = byName.get(name);
-    const streams = new Set(existing?.streams || []);
-    if (student.stream) streams.add(student.stream);
-    byName.set(name, {
-      ...existing,
-      id: existing?.id || `class-${String(name).toLowerCase()}`,
-      name,
-      level: existing?.level || inferLevel(name),
-      streams: streams.size ? [...streams] : ["North", "South"],
-      passMark: Number.isFinite(Number(existing?.passMark))
-        ? Number(existing.passMark)
-        : 50,
-    });
-  });
-  return [...byName.values()];
-};
-
 const getUserIds = (user) =>
   [user?.id, user?._id, user?.userId, user?.teacherId]
     .filter(Boolean)
@@ -223,7 +242,8 @@ export const selectSchoolDataForUser = ({
   if (role === "teacher") {
     const userIds = new Set(getUserIds(user));
     const assigned = teacherAssignments.filter((assignment) =>
-      userIds.has(normalizeReference(assignment.teacherId)),
+      userIds.has(normalizeReference(assignment.teacherId)) ||
+      userIds.has(normalizeReference(assignment.teacherUserId)),
     );
     const assignedClasses = classes.filter((schoolClass) =>
       assigned.some((assignment) =>
@@ -305,11 +325,21 @@ export const SchoolProvider = ({ children }) => {
   const storageKey = `${STORAGE_PREFIX}${schoolKey}`;
   const [data, setData] = useState(() => createDefaultData(user));
   const [students, setStudents] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [loadedClassesSchoolId, setLoadedClassesSchoolId] = useState("");
+  const [messages, setMessages] = useState([]);
   const [hydratedStorageKey, setHydratedStorageKey] = useState("");
   const [error, setError] = useState("");
+  const [messageError, setMessageError] = useState("");
+  const [dataLoading, setDataLoading] = useState(false);
   const [activityLogs, setActivityLogs] = useState([]);
+  const activeSchoolId = useRef(user?.school_id);
+  activeSchoolId.current = user?.school_id;
   const role = normalizeRole(user?.role);
   const isHeadteacher = role === "headteacher";
+  const classesLoading =
+    Boolean(user?.school_id) &&
+    loadedClassesSchoolId !== String(user.school_id);
 
   useEffect(() => {
     let restoredData = createDefaultData(user);
@@ -323,13 +353,23 @@ export const SchoolProvider = ({ children }) => {
           ...savedData.academicConfig,
         };
         delete academicConfig.promotionCutoff;
+        const restoredSchoolType = normalizeSchoolType(
+          savedData.schoolProfile?.schoolType ||
+            savedData.schoolType ||
+            restoredData.schoolType,
+        );
         const removedSubjectKeys = Array.isArray(savedData.removedSubjectKeys)
           ? savedData.removedSubjectKeys
           : [];
         const normalizedSubjects = normalizeApiSubjects(
           [],
           Array.isArray(savedData.subjects)
-            ? savedData.subjects
+            ? savedData.subjects.filter((subject) =>
+                isSchoolConfiguredSubject(
+                  subject,
+                  user?.school_id || user?.school_name,
+                ),
+              )
             : restoredData.subjects,
           removedSubjectKeys,
         );
@@ -344,20 +384,20 @@ export const SchoolProvider = ({ children }) => {
             ...savedData.schoolProfile,
             name: savedData.schoolProfile?.name || user?.school_name || restoredData.schoolProfile.name,
             schoolId: savedData.schoolProfile?.schoolId || user?.school_id || "",
+            schoolType: restoredSchoolType,
           },
           academicConfig,
-          schoolType: String(
-            savedData.schoolType || restoredData.schoolType || "",
-          ).toLowerCase(),
-          classes: (Array.isArray(savedData.classes)
-            ? savedData.classes
-            : restoredData.classes
-          ).map((schoolClass) => ({
-            ...schoolClass,
-            passMark: Number.isFinite(Number(schoolClass.passMark))
-              ? Number(schoolClass.passMark)
-              : 50,
-          })),
+          schoolType: restoredSchoolType,
+          classes: filterClassesBySchoolType(
+            (Array.isArray(savedData.classes) ? savedData.classes : [])
+              .map((schoolClass) => ({
+                ...schoolClass,
+                passMark: Number.isFinite(Number(schoolClass.passMark))
+                  ? Number(schoolClass.passMark)
+                  : 50,
+              })),
+            restoredSchoolType,
+          ),
           subjects: normalizedSubjects.subjects,
           removedSubjectKeys,
           feeStructures:
@@ -395,9 +435,53 @@ export const SchoolProvider = ({ children }) => {
 
     setData(restoredData);
     setStudents([]);
+    setTeachers([]);
     setError(storageError);
     setHydratedStorageKey(storageKey);
   }, [storageKey, user]);
+
+  useEffect(() => {
+    if (!user?.school_id) {
+      setLoadedClassesSchoolId("");
+      return undefined;
+    }
+
+    let active = true;
+    Promise.allSettled([
+      apiRequest.get("/api/classes"),
+      apiRequest.get("/api/teachers/allocations"),
+    ]).then(([classResult, allocationResult]) => {
+      if (!active) return;
+      const failures = [];
+      if (classResult.status === "fulfilled") {
+        const remoteClasses = Array.isArray(classResult.value.data?.classes)
+          ? classResult.value.data.classes.map(normalizeApiClass)
+          : [];
+        setData((current) => ({ ...current, classes: remoteClasses }));
+      } else {
+        failures.push("Classes could not be loaded from the school service.");
+      }
+      if (allocationResult.status === "fulfilled") {
+        const remoteAssignments = Array.isArray(
+          allocationResult.value.data?.assignments,
+        )
+          ? allocationResult.value.data.assignments
+          : [];
+        setData((current) => ({
+          ...current,
+          teacherAssignments: remoteAssignments,
+        }));
+      } else {
+        failures.push("Teacher allocations could not be loaded from the school service.");
+      }
+      setError(failures.join(" "));
+      setLoadedClassesSchoolId(String(user.school_id));
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.school_id]);
 
   useEffect(() => {
     if (!user?.id && !user?._id) return undefined;
@@ -410,18 +494,27 @@ export const SchoolProvider = ({ children }) => {
         setActivityLogs(
           normalizeActivityLogs(response.data.activity, user?.name || user?.email),
         );
-        setData((current) => ({
-          ...current,
-          schoolType: String(
+        setData((current) => {
+          const schoolType = normalizeSchoolType(
             response.data.schoolProfile.schoolType ||
-              current.schoolType ||
-              "primary",
-          ).toLowerCase(),
-          schoolProfile: {
-            ...current.schoolProfile,
-            ...response.data.schoolProfile,
-          },
-        }));
+              current.schoolProfile.schoolType ||
+              current.schoolType,
+          );
+          const compatibleClasses = filterClassesBySchoolType(
+            current.classes,
+            schoolType,
+          );
+          return {
+            ...current,
+            schoolType,
+            classes: compatibleClasses,
+            schoolProfile: {
+              ...current.schoolProfile,
+              ...response.data.schoolProfile,
+              schoolType,
+            },
+          };
+        });
         setError("");
       })
       .catch(() => {
@@ -484,18 +577,24 @@ export const SchoolProvider = ({ children }) => {
   useEffect(() => {
     if (!user?.school_name) {
       setStudents([]);
+      setTeachers([]);
+      setDataLoading(false);
       return undefined;
     }
 
     let isCurrent = true;
-    const requests = [
-      {
-        key: "subjects",
-        promise: apiRequest.get("/api/subjects"),
-      },
-    ];
+    setDataLoading(true);
+    const requests = [];
 
     if (role === "headteacher") {
+      if (user.school_name) {
+        requests.push({
+          key: "teachers",
+          promise: apiRequest.get(
+            `/api/teachers/${encodeURIComponent(user.school_name)}`,
+          ),
+        });
+      }
       requests.push({
         key: "students",
         promise: apiRequest.get(
@@ -524,7 +623,6 @@ export const SchoolProvider = ({ children }) => {
       (results) => {
         if (!isCurrent) return;
         const failures = [];
-        let remoteSubjects = null;
         const remoteStudents = [];
 
         results.forEach((result, index) => {
@@ -536,39 +634,28 @@ export const SchoolProvider = ({ children }) => {
             return;
           }
 
-          if (requestKey === "subjects") {
-            remoteSubjects = result.value.data?.subjects || [];
+          if (requestKey === "teachers") {
+            setTeachers(
+              Array.isArray(result.value.data?.teachers)
+                ? result.value.data.teachers
+                : [],
+            );
           } else {
             remoteStudents.push(...(result.value.data?.students || []));
           }
         });
 
+        if (role !== "headteacher") setTeachers([]);
         setStudents(remoteStudents);
-        setData((current) => {
-          if (remoteSubjects === null) {
-            return {
-              ...current,
-              classes: mergeClassesWithStudents(current.classes, remoteStudents),
-            };
-          }
-          const normalized = normalizeApiSubjects(
-            remoteSubjects,
-            current.subjects,
-            current.removedSubjectKeys,
-          );
-          return {
-            ...current,
-            subjects: normalized.subjects,
-            teacherAssignments: current.teacherAssignments.map((assignment) => ({
-              ...assignment,
-              subjectId:
-                normalized.idMap[normalizeReference(assignment.subjectId)] ||
-                assignment.subjectId,
-            })),
-            classes: mergeClassesWithStudents(current.classes, remoteStudents),
-          };
-        });
+        setData((current) => ({
+          ...current,
+          classes: filterClassesBySchoolType(
+            current.classes,
+            current.schoolProfile.schoolType || current.schoolType,
+          ),
+        }));
         setError(failures.join(" "));
+        setDataLoading(false);
       },
     );
 
@@ -582,27 +669,73 @@ export const SchoolProvider = ({ children }) => {
     user?.school_name,
   ]);
 
+  const schoolType = useMemo(() => {
+    return normalizeSchoolType(
+      data.schoolProfile.schoolType || data.schoolType,
+    );
+  }, [data.schoolProfile.schoolType, data.schoolType]);
+  const schoolClasses = useMemo(
+    () => filterClassesBySchoolType(data.classes, schoolType),
+    [data.classes, schoolType],
+  );
   const scopedData = useMemo(
     () =>
       selectSchoolDataForUser({
         user,
-        classes: data.classes,
+        classes: schoolClasses,
         subjects: data.subjects,
         teacherAssignments: data.teacherAssignments,
         students,
       }),
-    [user, data.classes, data.subjects, data.teacherAssignments, students],
+    [user, schoolClasses, data.subjects, data.teacherAssignments, students],
   );
-  const schoolType = useMemo(() => {
-    const configuredType = String(data.schoolType || "").toLowerCase();
-    if (configuredType === "primary" || configuredType === "secondary") {
-      return configuredType;
+
+  const refreshMessages = useCallback(async () => {
+    if (!user?.school_id) {
+      setMessages([]);
+      return [];
     }
-    return data.classes.length > 0 &&
-      data.classes.every((schoolClass) => schoolClass.level === "Secondary")
-      ? "secondary"
-      : "primary";
-  }, [data.schoolType, data.classes]);
+    const requestSchoolId = String(user.school_id);
+    const response = await apiRequest.get(
+      `/api/messages/get/${encodeURIComponent(requestSchoolId)}`,
+    );
+    const records = Array.isArray(response.data) ? response.data : [];
+    if (String(activeSchoolId.current || "") === requestSchoolId) {
+      setMessages(records);
+      setMessageError("");
+    }
+    return records;
+  }, [user?.school_id]);
+
+  useEffect(() => {
+    if (!user?.school_id) {
+      setMessages([]);
+      setMessageError("");
+      return undefined;
+    }
+
+    let active = true;
+    const loadMessages = () => {
+      refreshMessages().catch((requestError) => {
+        if (!active) return;
+        setMessageError(
+          requestError.response?.data?.message ||
+            requestError.response?.data?.error ||
+            "School messages could not be loaded.",
+        );
+      });
+    };
+    const handleFocus = () => loadMessages();
+
+    loadMessages();
+    const intervalId = window.setInterval(loadMessages, 60000);
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [refreshMessages, user?.school_id]);
 
   const requireHeadteacher = useCallback(() => {
     if (!isHeadteacher) {
@@ -613,10 +746,21 @@ export const SchoolProvider = ({ children }) => {
   const updateSchoolProfile = useCallback(
     (updates) => {
       requireHeadteacher();
-      setData((current) => ({
-        ...current,
-        schoolProfile: { ...current.schoolProfile, ...updates },
-      }));
+      setData((current) => {
+        const schoolType = updates.schoolType
+          ? normalizeSchoolType(updates.schoolType)
+          : current.schoolType;
+        return {
+          ...current,
+          schoolType,
+          classes: filterClassesBySchoolType(current.classes, schoolType),
+          schoolProfile: {
+            ...current.schoolProfile,
+            ...updates,
+            schoolType,
+          },
+        };
+      });
     },
     [requireHeadteacher],
   );
@@ -638,7 +782,18 @@ export const SchoolProvider = ({ children }) => {
       if (!["primary", "secondary"].includes(schoolType)) {
         throw new Error("School type must be primary or secondary.");
       }
-      setData((current) => ({ ...current, schoolType }));
+      setData((current) => {
+        const compatibleClasses = filterClassesBySchoolType(
+          current.classes,
+          schoolType,
+        );
+        return {
+          ...current,
+          schoolType,
+          classes: compatibleClasses,
+          schoolProfile: { ...current.schoolProfile, schoolType },
+        };
+      });
       try {
         await apiRequest.put("/api/admin/account-settings", {
           schoolProfile: { schoolType },
@@ -680,25 +835,119 @@ export const SchoolProvider = ({ children }) => {
   );
 
   const updateClasses = useCallback(
-    (nextValue) =>
-      updateCollection("classes", (currentClasses) => {
+    (nextValue) => {
+      requireHeadteacher();
+      setData((current) => {
         const nextClasses =
-          typeof nextValue === "function" ? nextValue(currentClasses) : nextValue;
+          typeof nextValue === "function"
+            ? nextValue(current.classes)
+            : nextValue;
         if (!Array.isArray(nextClasses)) {
           throw new Error("Classes must be provided as an array.");
         }
-        return nextClasses.map((schoolClass) => {
-          const passMark = Number(schoolClass.passMark);
-          return {
-            ...schoolClass,
-            passMark:
-              Number.isFinite(passMark) && passMark >= 0 && passMark <= 100
-                ? passMark
-                : 50,
-          };
-        });
-      }),
-    [updateCollection],
+        const schoolType = normalizeSchoolType(
+          current.schoolProfile.schoolType || current.schoolType,
+        );
+        return {
+          ...current,
+          classes: filterClassesBySchoolType(
+            nextClasses.map((schoolClass) => {
+              const passMark = Number(schoolClass.passMark);
+              return {
+                ...schoolClass,
+                passMark:
+                  Number.isFinite(passMark) && passMark >= 0 && passMark <= 100
+                    ? passMark
+                    : 50,
+              };
+            }),
+            schoolType,
+          ),
+        };
+      });
+    },
+    [requireHeadteacher],
+  );
+
+  const createClass = useCallback(
+    async (classDetails) => {
+      requireHeadteacher();
+      const response = await apiRequest.post("/api/classes", classDetails);
+      const createdClass = normalizeApiClass(response.data.class);
+      setData((current) => ({
+        ...current,
+        classes: [...current.classes, createdClass],
+      }));
+      return createdClass;
+    },
+    [requireHeadteacher],
+  );
+
+  const updateClass = useCallback(
+    async (classId, updates) => {
+      requireHeadteacher();
+      const response = await apiRequest.patch(
+        `/api/classes/${encodeURIComponent(classId)}`,
+        updates,
+      );
+      const updatedClass = normalizeApiClass(response.data.class);
+      setData((current) => ({
+        ...current,
+        classes: current.classes.map((schoolClass) =>
+          String(schoolClass.id) === String(classId) ? updatedClass : schoolClass,
+        ),
+      }));
+      return updatedClass;
+    },
+    [requireHeadteacher],
+  );
+
+  const deleteClass = useCallback(
+    async (classId) => {
+      requireHeadteacher();
+      await apiRequest.delete(`/api/classes/${encodeURIComponent(classId)}`);
+      setData((current) => ({
+        ...current,
+        classes: current.classes.filter(
+          (schoolClass) => String(schoolClass.id) !== String(classId),
+        ),
+      }));
+    },
+    [requireHeadteacher],
+  );
+
+  const addTeacherAssignment = useCallback(
+    async (assignment) => {
+      requireHeadteacher();
+      const response = await apiRequest.post(
+        "/api/teachers/allocations",
+        assignment,
+      );
+      const savedAssignment = response.data.assignment;
+      setData((current) => ({
+        ...current,
+        teacherAssignments: [...current.teacherAssignments, savedAssignment],
+      }));
+      return savedAssignment;
+    },
+    [requireHeadteacher],
+  );
+
+  const removeTeacherAssignment = useCallback(
+    async (assignment) => {
+      requireHeadteacher();
+      const assignmentId = assignment.id || assignment._id;
+      await apiRequest.delete(
+        `/api/teachers/allocations/${encodeURIComponent(assignmentId)}`,
+      );
+      setData((current) => ({
+        ...current,
+        teacherAssignments: current.teacherAssignments.filter(
+          (item) => String(item.id || item._id) !== String(assignmentId),
+        ),
+      }));
+    },
+    [requireHeadteacher],
   );
 
   const updateSubjects = useCallback(
@@ -724,7 +973,13 @@ export const SchoolProvider = ({ children }) => {
           if (key) removedKeys.delete(key);
         });
 
-        const normalized = normalizeApiSubjects([], nextSubjects);
+        const normalized = normalizeApiSubjects(
+          [],
+          nextSubjects.map((subject) => ({
+            ...subject,
+            schoolId: subject.schoolId || user?.school_id || user?.school_name,
+          })),
+        );
         return {
           ...current,
           subjects: normalized.subjects,
@@ -738,7 +993,7 @@ export const SchoolProvider = ({ children }) => {
         };
       });
     },
-    [requireHeadteacher],
+    [requireHeadteacher, user?.school_id, user?.school_name],
   );
 
   const updateFeeStructures = useCallback(
@@ -857,15 +1112,24 @@ export const SchoolProvider = ({ children }) => {
       subjects: scopedData.subjects,
       teacherAssignments: scopedData.teacherAssignments,
       students: scopedData.students,
+      teachers,
+      messages,
       feeStructures: data.feeStructures,
       feeLedger: data.feeLedger,
       subscriptionDemo: data.subscriptionDemo,
       activityLogs,
       error,
+      messageError,
+      dataLoading,
+      classesLoading,
+      refreshMessages,
       updateSchoolProfile,
       updateSchoolType,
       updateAcademicConfig,
       updateClasses,
+      createClass,
+      updateClass,
+      deleteClass,
       updateSubjects,
       updateFeeStructures,
       updateFeeLedger,
@@ -874,6 +1138,8 @@ export const SchoolProvider = ({ children }) => {
       refreshActivityLogs,
       updateTeacherAssignments: (nextValue) =>
         updateCollection("teacherAssignments", nextValue),
+      addTeacherAssignment,
+      removeTeacherAssignment,
       logActivity,
       generateAdmissionNumber,
       selectAcademicData: () => scopedData,
@@ -885,14 +1151,25 @@ export const SchoolProvider = ({ children }) => {
       data.feeLedger,
       data.subscriptionDemo,
       activityLogs,
+      teachers,
+      messages,
       schoolType,
       scopedData,
       error,
+      messageError,
+      dataLoading,
+      classesLoading,
+      refreshMessages,
       updateSchoolProfile,
       updateSchoolType,
       updateAcademicConfig,
       updateCollection,
       updateClasses,
+      createClass,
+      updateClass,
+      deleteClass,
+      addTeacherAssignment,
+      removeTeacherAssignment,
       updateSubjects,
       updateFeeStructures,
       updateFeeLedger,

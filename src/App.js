@@ -35,7 +35,6 @@ import { AUTH_TOKEN_KEY } from "./api";
 import { apiRequest } from "./api";
 import { AuthContext } from "./context/AuthContext";
 import { SchoolProvider } from "./context/SchoolContext";
-// import capusername from "./components/Capitalize";
 
 function App() {
   const [theme, colorMode] = useMode();
@@ -106,9 +105,7 @@ function App() {
           <CssBaseline />
           {loggedIn ? (
             <div className="app-shell">
-              <aside
-                className="sidebar-pane"
-              >
+              <aside className="sidebar-pane">
                 <Sidenav
                   isMobile={isMobile}
                   mobileOpen={mobileSidebarOpen}
@@ -131,7 +128,10 @@ function App() {
                     {(user?.role === "student" || user?.role === "parent") && (
                       <>
                         <Route path="/" element={<StudentDashboard />} />
-                        <Route path="/reports-analytics" element={<StudentReport />} />
+                        <Route
+                          path="/reports-analytics"
+                          element={<StudentReport />}
+                        />
                       </>
                     )}
                     {user?.role === "teacher" && (
@@ -140,8 +140,10 @@ function App() {
                         element={<Reports user={user} />}
                       />
                     )}
-                    {(user?.role === "admin" || user?.role === "headteacher") && (
+                    {(user?.role === "admin" ||
+                      user?.role === "headteacher") && (
                       <>
+                        <Route path="/students" element={<Students />} />
                         <Route
                           path="/reports-analytics"
                           element={<Reports user={user} />}
@@ -172,7 +174,10 @@ function App() {
                           path="/notifications"
                           element={<Notifications />}
                         ></Route>
-                        <Route path="/timetable" element={<Timetable />}></Route>
+                        <Route
+                          path="/timetable"
+                          element={<Timetable />}
+                        ></Route>
                         <Route
                           path="/reports-analytics"
                           element={<Reports user={user} />}

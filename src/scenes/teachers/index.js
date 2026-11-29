@@ -48,7 +48,7 @@ const Teachers = () => {
     classes: schoolClasses,
     subjects: schoolSubjects,
     teacherAssignments,
-    updateTeacherAssignments,
+    addTeacherAssignment,
   } = useSchool();
   const [open, setOpen] = useState(false);
   const [teacherData, setTeacherData] = useState({
@@ -86,7 +86,22 @@ const Teachers = () => {
   const selectedSchoolClass = schoolClasses.find(
     (schoolClass) => schoolClass.id === assignmentClass,
   );
-  const assignmentSubjects = schoolSubjects;
+  const selectedAssignmentTeacher = roster.find(
+    (teacher) => String(teacher._id || teacher.id) === assignmentTeacher,
+  );
+  const assignmentProfileSubjects = (
+    Array.isArray(selectedAssignmentTeacher?.subjects)
+      ? selectedAssignmentTeacher.subjects
+      : String(selectedAssignmentTeacher?.subjects || "").split(",")
+  )
+    .map((subject) => String(subject).trim().toLowerCase());
+  const assignmentSubjects = schoolSubjects.filter((subject) =>
+    [subject.name, subject.code, subject.id]
+      .filter(Boolean)
+      .some((value) =>
+        assignmentProfileSubjects.includes(String(value).trim().toLowerCase()),
+      ),
+  );
 
   React.useEffect(() => {
     if (!user?.school_name) return undefined;
@@ -116,9 +131,16 @@ const Teachers = () => {
     setAssignmentOpen(true);
   };
 
-  const saveTeacherAssignment = () => {
+  const saveTeacherAssignment = async () => {
     if (!assignmentTeacher || !assignmentClass || !assignmentSubject) {
       setAssignmentFeedback("Select a teacher, class, and subject.");
+      return;
+    }
+    const subject = assignmentSubjects.find(
+      (item) => item.id === assignmentSubject,
+    );
+    if (!subject) {
+      setAssignmentFeedback("Choose a subject listed on this teacher's profile.");
       return;
     }
     const alreadyAssigned = teacherAssignments.some(
@@ -134,17 +156,24 @@ const Teachers = () => {
       );
       return;
     }
-    updateTeacherAssignments((current) => [
-      ...current,
-      {
+    try {
+      await addTeacherAssignment({
         teacherId: assignmentTeacher,
         classId: assignmentClass,
         stream: assignmentStream,
         subjectId: assignmentSubject,
-      },
-    ]);
-    setAssignmentOpen(false);
-    setAssignmentFeedback("");
+        subjectName: subject.name,
+        subjectCode: subject.code,
+      });
+      setAssignmentOpen(false);
+      setAssignmentFeedback("");
+    } catch (assignmentError) {
+      setAssignmentFeedback(
+        assignmentError.response?.data?.error ||
+          assignmentError.message ||
+          "Teacher allocation could not be saved.",
+      );
+    }
   };
 
   const teacherAssignmentsFor = (teacher) =>
@@ -765,7 +794,10 @@ const Teachers = () => {
                 labelId="assignment-teacher-label"
                 label="Teacher"
                 value={assignmentTeacher}
-                onChange={(event) => setAssignmentTeacher(event.target.value)}
+                onChange={(event) => {
+                  setAssignmentTeacher(event.target.value);
+                  setAssignmentSubject("");
+                }}
               >
                 {roster.map((teacher) => {
                   const teacherId = String(teacher._id || teacher.id);
@@ -831,7 +863,11 @@ const Teachers = () => {
         </DialogContent>
         <DialogActions sx={{ p: 2.5, pt: 0 }}>
           <Button onClick={() => setAssignmentOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={saveTeacherAssignment}>
+          <Button
+            variant="contained"
+            onClick={saveTeacherAssignment}
+            disabled={!assignmentSubjects.length}
+          >
             Save Allocation
           </Button>
         </DialogActions>

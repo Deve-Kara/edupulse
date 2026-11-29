@@ -14,6 +14,7 @@ import {
   DialogActions,
   Grid,
   CircularProgress,
+  MenuItem,
 } from "@mui/material";
 import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
 import { apiRequest } from "../../api";
@@ -64,6 +65,7 @@ export default function Signup() {
     password: "",
     confirmPassword: "",
     school_name: "",
+    schoolType: "",
     phone: "",
     cardNumber: "",
     expiry: "",
@@ -115,6 +117,7 @@ export default function Signup() {
       formValues.password?.trim() &&
       formValues.password === formValues.confirmPassword &&
       formValues.school_name?.trim() &&
+      formValues.schoolType &&
       formValues.phone?.trim();
 
     if (!isPayment) {
@@ -153,6 +156,8 @@ export default function Signup() {
       errors.confirmPassword = "Passwords do not match";
     if (!formValues.school_name?.trim())
       errors.school_name = "School name is required";
+    if (!["Primary", "Secondary"].includes(formValues.schoolType))
+      errors.schoolType = "Choose a school type";
     if (!formValues.phone?.trim()) errors.phone = "Phone is required";
 
     // Validate payment fields only if isPayment is true
@@ -200,7 +205,7 @@ export default function Signup() {
         // Redirect to login after success
         setTimeout(() => navigate("/login"), 2000);
       } else {
-        setError("Signup failed. Please try again.");
+        setError("Signup failed. Please try again.", response.data.error);
       }
     } catch (err) {
       setError(
@@ -223,10 +228,24 @@ export default function Signup() {
       }}
     >
       <Card sx={{ maxWidth: 440, width: "100%", p: 4, borderRadius: 3 }}>
-        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", mb: 2.5 }}>
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            mb: 2.5,
+          }}
+        >
           <Avatar
             variant="rounded"
-            sx={{ width: 48, height: 48, bgcolor: "#4f46e5", color: "#fff", mb: 1.25, borderRadius: 2 }}
+            sx={{
+              width: 48,
+              height: 48,
+              bgcolor: "#4f46e5",
+              color: "#fff",
+              mb: 1.25,
+              borderRadius: 2,
+            }}
           >
             <SchoolOutlinedIcon />
           </Avatar>
@@ -317,6 +336,23 @@ export default function Signup() {
                 helperText={fieldErrors.school_name}
                 sx={textFieldSx}
               />
+            </Grid>
+            <Grid item xs={12}>
+              <TextField
+                select
+                fullWidth
+                required
+                label="School Type"
+                name="schoolType"
+                value={formValues.schoolType}
+                onChange={handleInputChange}
+                error={!!fieldErrors.schoolType}
+                helperText={fieldErrors.schoolType}
+                sx={textFieldSx}
+              >
+                <MenuItem value="Primary">Primary</MenuItem>
+                <MenuItem value="Secondary">Secondary</MenuItem>
+              </TextField>
             </Grid>
             <Grid item xs={12}>
               <TextField

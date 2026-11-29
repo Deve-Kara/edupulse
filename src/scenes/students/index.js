@@ -93,7 +93,7 @@ const Students = () => {
   const [studentData, setStudentData] = React.useState({
     name: "",
     email: "",
-    gender: "",
+    gender: "male",
     password: "",
     classLevel: "",
     phone: "",
@@ -101,13 +101,13 @@ const Students = () => {
     admissionNumber: "",
     stream: "",
     photo: "",
-    combination: "",
+    combination: "N/A",
     nin: "",
     address: "",
-    healthStatus: "",
+    healthStatus: "N/A",
     emergencyContact: "",
     username: "",
-    lin: "",
+    lin: "Kmss",
   });
   const [openSuccess, setOpenSuccess] = React.useState(false);
   const [search, setSearch] = useState("");
@@ -115,6 +115,7 @@ const Students = () => {
   const [isexport, setIsexport] = useState(false);
   const [refresh, setRefresh] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [savingStudent, setSavingStudent] = useState(false);
   const [promotionDialogOpen, setPromotionDialogOpen] = useState(false);
   const [promotionLoading, setPromotionLoading] = useState(false);
   const [promotionError, setPromotionError] = useState("");
@@ -145,7 +146,13 @@ const Students = () => {
   }, [schoolStudents.length]);
 
   const handleChange = (event) => {
-    setStudentData({ ...studentData, [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    setStudentData((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "classLevel" ? { stream: "" } : {}),
+      ...(name === "classLevel" && !showCombination ? { combination: "N/A" } : {}),
+    }));
   };
 
   const handleStudentPhotoUpload = async (event) => {
@@ -326,7 +333,7 @@ const Students = () => {
     setStudentData({
       name: "",
       email: "",
-      gender: "",
+      gender: "male",
       password: "",
       classLevel: "",
       phone: "",
@@ -334,32 +341,78 @@ const Students = () => {
       admissionNumber: "",
       stream: "",
       photo: "",
-      combination: "",
+      combination: "N/A",
       nin: "",
       address: "",
-      healthStatus: "",
+      healthStatus: "N/A",
       emergencyContact: "",
       username: "",
-      lin: "",
+      lin: "Kmss",
     });
   };
 
-  const handleSave = async () => {
+  const handleSave = async (event) => {
+    event?.preventDefault();
+    const requiredFields = [
+      ["name", "Student name"],
+      ["email", "Email"],
+      ["password", "Password"],
+      ["classLevel", "Class"],
+      ["stream", "Stream"],
+      ["admissionNumber", "Admission number"],
+      ["username", "Username"],
+    ];
+    const missingField = requiredFields.find(
+      ([field]) => !String(studentData[field] || "").trim(),
+    );
+    if (missingField) {
+      setError(`${missingField[1]} is required.`);
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(studentData.email.trim())) {
+      setError("Enter a valid student email address.");
+      return;
+    }
+    if (studentData.password.length < 8) {
+      setError("Student password must be at least 8 characters.");
+      return;
+    }
+    setSavingStudent(true);
+    setError("");
     try {
       const response = await apiRequest.post(
         "/api/admin/signup-student",
-        studentData,
+        {
+          ...studentData,
+          name: studentData.name.trim(),
+          email: studentData.email.trim().toLowerCase(),
+          username: studentData.username.trim().toLowerCase(),
+          admissionNumber: studentData.admissionNumber.trim(),
+          combination: showCombination ? studentData.combination || "N/A" : "N/A",
+        },
       );
 
-      const msg = response.data.message;
+      if (!response.data?.student) {
+        throw new Error(
+          response.data?.message ||
+            response.data?.error ||
+            "The server did not return the created student record.",
+        );
+      }
 
-      setOpenSuccess(msg || "Student added successfully!");
+      setOpenSuccess(response.data.message || "Student added successfully.");
       clearForm();
       setOpen(false);
-      setError("");
       setRefresh((prev) => !prev);
     } catch (err) {
-      setError("Failed. Please check fields and try again.");
+      setError(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          err.message ||
+          "Student could not be added.",
+      );
+    } finally {
+      setSavingStudent(false);
     }
   };
 
@@ -569,6 +622,7 @@ const Students = () => {
           <Box
             className="student-form"
             component="form"
+            onSubmit={handleSave}
             sx={{
               color: colors.blueAccent[300],
               display: "flex",
@@ -600,6 +654,7 @@ const Students = () => {
               <TextField
                 name="name"
                 label="Name"
+                required
                 variant="filled"
                 value={studentData.name}
                 onChange={handleChange}
@@ -743,6 +798,8 @@ const Students = () => {
               <TextField
                 name="email"
                 label="Email"
+                type="email"
+                required
                 variant="filled"
                 value={studentData.email}
                 onChange={handleChange}
@@ -784,6 +841,8 @@ const Students = () => {
                 name="password"
                 label="Password"
                 type="password"
+                required
+                inputProps={{ minLength: 8 }}
                 variant="filled"
                 value={studentData.password}
                 onChange={handleChange}
@@ -832,6 +891,7 @@ const Students = () => {
               <Select
                 labelId="classLevel-id"
                 name="classLevel"
+                required
                 value={studentData.classLevel}
                 onChange={handleChange}
                 input={
@@ -882,6 +942,7 @@ const Students = () => {
               <TextField
                 name="admissionNumber"
                 label="Admission Number"
+                required
                 variant="filled"
                 value={studentData.admissionNumber}
                 onChange={handleChange}
@@ -930,6 +991,7 @@ const Students = () => {
               <Select
                 labelId="stream-id"
                 name="stream"
+                required
                 value={studentData.stream}
                 onChange={handleChange}
                 input={
@@ -1197,6 +1259,7 @@ const Students = () => {
               <TextField
                 name="username"
                 label="Username"
+                required
                 variant="filled"
                 value={studentData.username}
                 onChange={handleChange}
@@ -1287,14 +1350,15 @@ const Students = () => {
               },
             }}
             onClick={handleClose}
+            disabled={savingStudent}
           >
             Cancel
           </Button>
           <Button
+            type="button"
             onClick={handleSave}
-            loading
-            variant="filled"
-            loadingPosition="end"
+            disabled={savingStudent}
+            variant="contained"
             startIcon={<SaveIcon />}
             sx={{
               borderBottom: "2px solid",
@@ -1306,7 +1370,7 @@ const Students = () => {
               },
             }}
           >
-            Save
+            {savingStudent ? "Saving..." : "Save"}
           </Button>
         </DialogActions>
       </Dialog>

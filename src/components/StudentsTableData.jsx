@@ -7,6 +7,7 @@ import { AuthContext } from "../context/AuthContext";
 import { saveAs } from "file-saver";
 import {
   Box,
+  Alert,
   Typography,
   Button,
   useTheme,
@@ -34,15 +35,27 @@ import { tokens } from "../theme";
 import { useSchool } from "../context/SchoolContext";
 import { uploadImageFile } from "../utils/imageUpload";
 
+const normalizeClassName = (value) =>
+  String(value || "").replace(/\s|\./g, "").toUpperCase();
+
 function StudentsTable({ search, classFilter, isexport, refresh }) {
   const theme = useTheme();
   const colors = tokens(theme.palette.mode);
   const { user } = useContext(AuthContext);
-  const { schoolType } = useSchool();
+  const { schoolType, classes: schoolClasses = [] } = useSchool();
   const showCombination = schoolType === "secondary";
+  const canManageStudents = ["admin", "headteacher", "super-admin"].includes(
+    user?.role,
+  );
   const [students, setStudents] = useState([]);
   const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = React.useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const fetchRequestSequence = React.useRef(0);
 
   // Responsive breakpoints
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -55,33 +68,81 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
   const [editedStudent, setEditedStudent] = useState({});
 
   const fetchStudents = useCallback(async () => {
+    const requestSequence = ++fetchRequestSequence.current;
+    if (!user?.school_name) {
+      setStudents([]);
+      setTotalPages(1);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
     try {
-      if (!user?.school_name) return;
       const params = new URLSearchParams({
         page: String(page),
+        limit: String(isMobile ? 5 : 10),
         search,
         class: classFilter,
       });
       const res = await apiRequest.get(
         `/api/admin/students/${encodeURIComponent(user.school_name)}?${params}`,
       );
-      setStudents(res.data.students || []);
+      if (requestSequence === fetchRequestSequence.current) {
+        setStudents(Array.isArray(res.data.students) ? res.data.students : []);
+        setTotalPages(Math.max(Number(res.data.pages) || 1, 1));
+      }
     } catch (err) {
-      setError(err.response?.data?.message || "Something went wrong");
+      if (requestSequence === fetchRequestSequence.current) {
+        setError(
+          err.response?.data?.message ||
+            err.response?.data?.error ||
+            "Students could not be loaded.",
+        );
+      }
+    } finally {
+      if (requestSequence === fetchRequestSequence.current) setLoading(false);
     }
-  }, [user?.school_name, page, search, classFilter]);
+  }, [user?.school_name, page, search, classFilter, isMobile]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, classFilter]);
 
   useEffect(() => {
     fetchStudents();
-  }, [page, search, classFilter, refresh, fetchStudents]);
+  }, [fetchStudents, refresh]);
 
-  const deleteStudent = async (id) => {
+  const deleteStudent = async () => {
+    if (!deleteTarget?.id || !canManageStudents) return;
+    setDeleting(true);
     try {
-      await apiRequest.delete(`/api/admin/delete-student/${id}`);
-      setStudents(students.filter((student) => student._id !== id));
-      fetchStudents(); // Refresh the list after deletion
-    } catch (error) {
-      console.error("Failed to delete student:", error);
+      const response = await apiRequest.delete(
+        `/api/admin/delete-student/${deleteTarget.id}`,
+      );
+      if (!response.data?.studentId) {
+        throw new Error(
+          response.data?.message || "The student record was not deleted.",
+        );
+      }
+      const remainingStudents = students.filter(
+        (student) => String(student._id) !== String(deleteTarget.id),
+      );
+      setStudents(remainingStudents);
+      setDeleteTarget(null);
+      if (!remainingStudents.length && page > 1) {
+        setPage((current) => current - 1);
+      } else {
+        await fetchStudents();
+      }
+    } catch (deleteError) {
+      setError(
+        deleteError.response?.data?.message ||
+          deleteError.response?.data?.error ||
+          deleteError.message ||
+          "Student could not be deleted.",
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -97,33 +158,57 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
   };
 
   const handleSaveProfile = async () => {
+    if (!canManageStudents || !selectedStudent) return;
+    if (
+      !String(editedStudent.name || "").trim() ||
+      !String(editedStudent.email || "").trim() ||
+      !String(editedStudent.classLevel || "").trim() ||
+      !String(editedStudent.stream || "").trim() ||
+      !String(editedStudent.admissionNumber || "").trim() ||
+      !String(editedStudent.username || "").trim()
+    ) {
+      setError("Name, email, class, stream, admission number, and username are required.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editedStudent.email.trim())) {
+      setError("Enter a valid student email address.");
+      return;
+    }
+    setSavingProfile(true);
+    setError("");
     try {
       const response = await apiRequest.put(
         `/api/admin/update-student/${selectedStudent._id || selectedStudent.id}`,
-        editedStudent,
+        {
+          ...editedStudent,
+          name: editedStudent.name.trim(),
+          email: editedStudent.email.trim().toLowerCase(),
+          username: editedStudent.username.trim().toLowerCase(),
+          gender: String(editedStudent.gender || "").toLowerCase(),
+          combination: showCombination
+            ? editedStudent.combination || "N/A"
+            : "N/A",
+        },
       );
-
-      fetchStudents(); // Refresh
-
-      if (!response.data.message) {
-        setError("Failed to update student. Please try again.");
-        return;
+      if (!response.data?.student) {
+        throw new Error(
+          response.data?.message || "The student record was not updated.",
+        );
       }
-
-      // Update local state
-      setStudents((current) =>
-        current.map((student) =>
-          student._id === (selectedStudent._id || selectedStudent.id)
-            ? response.data.student || editedStudent
-            : student,
-        ),
-      );
 
       setEditMode(false);
       setProfileOpen(false);
       setSelectedStudent(null);
-    } catch (error) {
-      console.error("Failed to update student:", error);
+      await fetchStudents();
+    } catch (saveError) {
+      setError(
+        saveError.response?.data?.message ||
+          saveError.response?.data?.error ||
+          saveError.message ||
+          "Student could not be updated.",
+      );
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -142,8 +227,43 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
     setEditedStudent((prev) => ({
       ...prev,
       [field]: value,
+      ...(field === "classLevel" ? { stream: "" } : {}),
     }));
   };
+
+  const activeProfileClass = schoolClasses.find(
+    (schoolClass) =>
+      normalizeClassName(schoolClass.name) ===
+      normalizeClassName(
+        editMode ? editedStudent.classLevel : selectedStudent?.classLevel,
+      ),
+  );
+  const profileClassOptions = [
+    ...schoolClasses,
+    ...(selectedStudent?.classLevel &&
+    !schoolClasses.some(
+      (schoolClass) =>
+        normalizeClassName(schoolClass.name) ===
+        normalizeClassName(selectedStudent.classLevel),
+    )
+      ? [{ id: selectedStudent.classLevel, name: selectedStudent.classLevel }]
+      : []),
+  ];
+  const sameProfileClass =
+    !editMode ||
+    normalizeClassName(editedStudent.classLevel) ===
+      normalizeClassName(selectedStudent?.classLevel);
+  const profileStreamOptions = Array.from(
+    new Set([
+      ...(Array.isArray(activeProfileClass?.streams)
+        ? activeProfileClass.streams
+        : []),
+      ...(sameProfileClass && selectedStudent?.stream
+        ? [selectedStudent.stream]
+        : []),
+      ...(editedStudent.stream ? [editedStudent.stream] : []),
+    ]),
+  );
 
   const handlePhotoUpload = async (event) => {
     const file = event.target.files?.[0];
@@ -244,6 +364,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       minWidth: isMobile ? 60 : 80,
       flex: isMobile ? 0.8 : 0.8,
       hide: false,
+      renderCell: (params) => capusername(params.value),
     },
     {
       field: "status",
@@ -357,26 +478,29 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
           >
             <VisibilityIcon fontSize="medium" />
           </IconButton>
-          <IconButton
-            onClick={() => deleteStudent(params.row.userId)}
-            size="small"
-            sx={{
-              color:
-                theme.palette.mode === "dark"
-                  ? theme.palette.error.light
-                  : theme.palette.error.main,
-              "&:hover": {
-                backgroundColor:
+          {canManageStudents && (
+            <IconButton
+              onClick={() => setDeleteTarget(params.row)}
+              size="small"
+              sx={{
+                color:
                   theme.palette.mode === "dark"
-                    ? theme.palette.error.dark
-                    : theme.palette.error.light,
-                color: theme.palette.error.contrastText,
-              },
-            }}
-            title="Delete"
-          >
-            <DeleteIcon fontSize="medium" />
-          </IconButton>
+                    ? theme.palette.error.light
+                    : theme.palette.error.main,
+                "&:hover": {
+                  backgroundColor:
+                    theme.palette.mode === "dark"
+                      ? theme.palette.error.dark
+                      : theme.palette.error.light,
+                  color: theme.palette.error.contrastText,
+                },
+              }}
+              title="Delete"
+              aria-label={`Delete ${params.row.name}`}
+            >
+              <DeleteIcon fontSize="medium" />
+            </IconButton>
+          )}
         </Box>
       ),
     },
@@ -389,7 +513,7 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
       name: capusername(student.name),
       classLevel: capusername(student.classLevel),
       stream: capusername(student.stream),
-      gender: capusername(student.gender),
+      gender: student.gender || "",
       status: student.status || "Active",
       userId: student.userId,
       photo: student.photo,
@@ -406,6 +530,11 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
 
   return (
     <div>
+      {error && (
+        <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError("")}>
+          {error}
+        </Alert>
+      )}
       <Box
         sx={{
           height: isMobile ? 350 : 400,
@@ -450,12 +579,9 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
         <DataGrid
           rows={rows}
           columns={columns}
-          initialState={{
-            pagination: {
-              paginationModel: { page: 0, pageSize: isMobile ? 5 : 10 },
-            },
-          }}
-          pageSizeOptions={isMobile ? [5] : [5, 10, 25]}
+          loading={loading}
+          pageSize={isMobile ? 5 : 10}
+          hideFooter
           disableSelectionOnClick
           disableColumnMenu
           disableColumnFilter
@@ -490,14 +616,45 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
         <span style={{ margin: "10px" }}>Page {page}</span>
 
         <Button
-          onClick={() => setPage(page + 1)}
+          disabled={page >= totalPages || loading}
+          onClick={() => setPage((current) => current + 1)}
           sx={{ p: 1 }}
           variant="contained"
           color={theme.palette.mode === "dark" ? "secondary" : "primary"}
         >
           Next
         </Button>
+        <Typography component="span" variant="body2" sx={{ ml: 1, color: "text.secondary" }}>
+          of {totalPages}
+        </Typography>
       </div>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Delete this student?</DialogTitle>
+        <DialogContent>
+          <Typography color="text.secondary">
+            This will permanently delete {deleteTarget?.name || "the student"} and their linked student login.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting}>
+            Cancel
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={deleteStudent}
+            disabled={deleting}
+          >
+            {deleting ? "Deleting..." : "Delete student"}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Student Profile Modal */}
       <Dialog
@@ -529,10 +686,14 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
           <Typography variant="h6">
             {editMode ? "Edit Student Profile" : "Student Profile"}
           </Typography>
-          <Typography>{error ? { error } : null}</Typography>
         </DialogTitle>
 
         <DialogContent sx={{ p: 3 }}>
+          {error && (
+            <Alert severity="error" sx={{ mt: 1 }} onClose={() => setError("")}>
+              {error}
+            </Alert>
+          )}
           {selectedStudent && (
             <Box sx={{ mt: 2 }}>
               <Grid container spacing={3}>
@@ -626,8 +787,8 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                       readOnly={!editMode}
                       inputProps={{ readOnly: !editMode }}
                     >
-                      <MenuItem value="Male">Male</MenuItem>
-                      <MenuItem value="Female">Female</MenuItem>
+                      <MenuItem value="male">Male</MenuItem>
+                      <MenuItem value="female">Female</MenuItem>
                     </Select>
                   </FormControl>
                 </Grid>
@@ -682,12 +843,11 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                       readOnly={!editMode}
                       inputProps={{ readOnly: !editMode }}
                     >
-                      <MenuItem value="S1">S1</MenuItem>
-                      <MenuItem value="S2">S2</MenuItem>
-                      <MenuItem value="S3">S3</MenuItem>
-                      <MenuItem value="S4">S4</MenuItem>
-                      <MenuItem value="S5">S5</MenuItem>
-                      <MenuItem value="S6">S6</MenuItem>
+                      {profileClassOptions.map((schoolClass) => (
+                        <MenuItem key={schoolClass.id || schoolClass.name} value={schoolClass.name}>
+                          {schoolClass.name}
+                        </MenuItem>
+                      ))}
                     </Select>
                   </FormControl>
                 </Grid>
@@ -710,16 +870,11 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                       readOnly={!editMode}
                       inputProps={{ readOnly: !editMode }}
                     >
-                      <MenuItem value="SCI">SCI</MenuItem>
-                      <MenuItem value="ARTS">ARTS</MenuItem>
-                      <MenuItem value="N">N</MenuItem>
-                      <MenuItem value="S">S</MenuItem>
-                      <MenuItem value="E">E</MenuItem>
-                      <MenuItem value="W">W</MenuItem>
-                      <MenuItem value="NE">NE</MenuItem>
-                      <MenuItem value="NW">NW</MenuItem>
-                      <MenuItem value="S">S</MenuItem>
-                      <MenuItem value="SW">SW</MenuItem>
+                      {profileStreamOptions.map((stream) => (
+                        <MenuItem key={stream} value={stream}>
+                          {stream}
+                        </MenuItem>
+                      ))}
                     </Select>
                   </FormControl>
                 </Grid>
@@ -958,17 +1113,20 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
                   },
                 }}
                 onClick={handleCloseProfile}
+                disabled={savingProfile}
                 color="secondary"
               >
                 Close
               </Button>
-              <Button
-                onClick={handleEditProfile}
-                variant="contained"
-                color="primary"
-              >
-                Edit Profile
-              </Button>
+              {canManageStudents && (
+                <Button
+                  onClick={handleEditProfile}
+                  variant="contained"
+                  color="primary"
+                >
+                  Edit Profile
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -981,10 +1139,11 @@ function StudentsTable({ search, classFilter, isexport, refresh }) {
               </Button>
               <Button
                 onClick={handleSaveProfile}
+                disabled={savingProfile}
                 variant="contained"
                 color="primary"
               >
-                Save Changes
+                {savingProfile ? "Saving..." : "Save Changes"}
               </Button>
             </>
           )}

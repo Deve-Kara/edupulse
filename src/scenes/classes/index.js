@@ -30,17 +30,31 @@ const isHeadteacher = (role) =>
 
 const Classes = () => {
   const { user } = useContext(AuthContext);
-  const { classes, updateClasses, logActivity } = useSchool();
+  const {
+    classes,
+    schoolType,
+    classesLoading,
+    createClass,
+    updateClass,
+    deleteClass,
+    logActivity,
+  } = useSchool();
   const { classesData, loading, error } = useClasses();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [className, setClassName] = useState("");
-  const [classLevel, setClassLevel] = useState("Primary");
+  const [classLevel, setClassLevel] = useState(
+    schoolType === "secondary" ? "Secondary" : "Primary",
+  );
+  const [classSection, setClassSection] = useState("O'Level");
   const [classPassMark, setClassPassMark] = useState("50");
   const [draftStreams, setDraftStreams] = useState([]);
   const [newStream, setNewStream] = useState("");
   const [streamInputs, setStreamInputs] = useState({});
   const [passMarkInputs, setPassMarkInputs] = useState({});
   const [feedback, setFeedback] = useState("");
+  const [classToDelete, setClassToDelete] = useState(null);
+  const [streamEditTarget, setStreamEditTarget] = useState(null);
+  const [streamEditName, setStreamEditName] = useState("");
   const canManage = isHeadteacher(user?.role);
 
   const counts = useMemo(
@@ -63,6 +77,12 @@ const Classes = () => {
     setFeedback("");
   };
 
+  const getSecondarySection = (name) => {
+    if (/^S[1-4]$/i.test(name)) return "O'Level";
+    if (/^S[5-6]$/i.test(name)) return "A'Level";
+    return classSection;
+  };
+
   const handleCreateClass = async () => {
     const name = className.trim();
     const passMark = Number(classPassMark);
@@ -78,29 +98,31 @@ const Classes = () => {
       setFeedback("A class with that name already exists.");
       return;
     }
-    updateClasses((current) => [
-      ...current,
-      {
-        id: `class-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
+    try {
+      await createClass({
         name,
         level: classLevel,
+        section: classLevel === "Secondary" ? getSecondarySection(name) : "Primary",
         streams: draftStreams,
         passMark,
-      },
-    ]);
-    try {
-      await logActivity(`Created class ${name} with a ${passMark}% promotion pass mark`);
-    } catch (activityError) {
-      setFeedback(`Class created, but the activity log could not be saved: ${activityError.message}`);
-      setDialogOpen(false);
+      });
+    } catch (createError) {
+      setFeedback(createError.response?.data?.error || createError.message || "Class could not be created.");
       return;
     }
     setDialogOpen(false);
     setClassName("");
-    setClassLevel("Primary");
+    setClassLevel(schoolType === "secondary" ? "Secondary" : "Primary");
+    setClassSection("O'Level");
     setClassPassMark("50");
     setDraftStreams([]);
     setNewStream("");
+    try {
+      await logActivity(`Created class ${name} with a ${passMark}% promotion pass mark`);
+    } catch (activityError) {
+      setFeedback(`Class created, but the activity log could not be saved: ${activityError.message}`);
+      return;
+    }
     setFeedback(`Class ${name} created.`);
   };
 
@@ -111,36 +133,67 @@ const Classes = () => {
       setFeedback("That stream already exists in this class.");
       return;
     }
-    updateClasses((current) =>
-      current.map((item) =>
-        item.id === schoolClass.id
-          ? { ...item, streams: [...(item.streams || []), stream] }
-          : item,
-      ),
-    );
+    try {
+      await updateClass(schoolClass.id, {
+        streams: [...(schoolClass.streams || []), stream],
+      });
+    } catch (activityError) {
+      setFeedback(activityError.response?.data?.error || activityError.message || "Stream could not be saved.");
+      return;
+    }
+    setStreamInputs((current) => ({ ...current, [schoolClass.id]: "" }));
     try {
       await logActivity(`Added stream ${stream} to class ${schoolClass.name}`);
     } catch (activityError) {
       setFeedback(`Stream added, but the activity log could not be saved: ${activityError.message}`);
       return;
     }
-    setStreamInputs((current) => ({ ...current, [schoolClass.id]: "" }));
     setFeedback(`Added ${stream} to ${schoolClass.name}.`);
   };
 
   const removeClassStream = async (schoolClass, stream) => {
-    updateClasses((current) =>
-      current.map((item) =>
-        item.id === schoolClass.id
-          ? { ...item, streams: (item.streams || []).filter((name) => name !== stream) }
-          : item,
-      ),
-    );
+    try {
+      await updateClass(schoolClass.id, {
+        streams: (schoolClass.streams || []).filter((name) => name !== stream),
+      });
+    } catch (updateError) {
+      setFeedback(updateError.response?.data?.error || updateError.message || "Stream could not be removed.");
+      return;
+    }
     try {
       await logActivity(`Removed stream ${stream} from class ${schoolClass.name}`);
       setFeedback(`Removed ${stream} from ${schoolClass.name}.`);
     } catch (activityError) {
       setFeedback(`Stream removed, but the activity log could not be saved: ${activityError.message}`);
+    }
+  };
+
+  const saveStreamEdit = async () => {
+    if (!streamEditTarget) return;
+    const streamName = streamEditName.trim();
+    if (!streamName) {
+      setFeedback("Enter a stream name.");
+      return;
+    }
+    if (
+      streamEditTarget.schoolClass.streams.some(
+        (stream) =>
+          stream !== streamEditTarget.stream &&
+          stream.toLowerCase() === streamName.toLowerCase(),
+      )
+    ) {
+      setFeedback("That stream already exists in this class.");
+      return;
+    }
+    const streams = streamEditTarget.schoolClass.streams.map((stream) =>
+      stream === streamEditTarget.stream ? streamName : stream,
+    );
+    try {
+      await updateClass(streamEditTarget.schoolClass.id, { streams });
+      setStreamEditTarget(null);
+      setFeedback(`Renamed stream to ${streamName}.`);
+    } catch (editError) {
+      setFeedback(editError.response?.data?.error || editError.message || "Stream could not be renamed.");
     }
   };
 
@@ -151,11 +204,12 @@ const Classes = () => {
       setFeedback("Enter a promotion pass mark between 0 and 100.");
       return;
     }
-    updateClasses((current) =>
-      current.map((item) =>
-        item.id === schoolClass.id ? { ...item, passMark } : item,
-      ),
-    );
+    try {
+      await updateClass(schoolClass.id, { passMark });
+    } catch (activityError) {
+      setFeedback(activityError.response?.data?.error || activityError.message || "Pass mark could not be saved.");
+      return;
+    }
     setPassMarkInputs((current) => {
       const next = { ...current };
       delete next[schoolClass.id];
@@ -171,6 +225,51 @@ const Classes = () => {
     }
   };
 
+  const confirmDeleteClass = async () => {
+    if (!classToDelete) return;
+    try {
+      await deleteClass(classToDelete.id);
+    } catch (deleteError) {
+      setFeedback(deleteError.response?.data?.error || deleteError.message || "Class could not be deleted.");
+      return;
+    }
+    const deletedName = classToDelete.name;
+    setClassToDelete(null);
+    try {
+      await logActivity(`Deleted class ${deletedName}`);
+      setFeedback(`Class ${deletedName} deleted.`);
+    } catch (activityError) {
+      setFeedback(`Class deleted, but the activity log could not be saved: ${activityError.message}`);
+    }
+  };
+
+  const classGroups = schoolType === "secondary"
+    ? [
+        {
+          title: "O'Level",
+          classes: classes.filter(
+            (item) =>
+              item.section === "O'Level" || /^S[1-4]$/i.test(item.name),
+          ),
+        },
+        {
+          title: "A'Level",
+          classes: classes.filter(
+            (item) =>
+              item.section === "A'Level" || /^S[5-6]$/i.test(item.name),
+          ),
+        },
+        {
+          title: "Other Secondary Classes",
+          classes: classes.filter(
+            (item) =>
+              !item.section?.includes("Level") &&
+              !/^S[1-6]$/i.test(item.name),
+          ),
+        },
+      ].filter((group) => group.classes.length > 0)
+    : [{ title: "", classes }];
+
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
       <Header
@@ -183,8 +282,10 @@ const Classes = () => {
               startIcon={<AddIcon />}
               onClick={() => {
                 setFeedback("");
+                setClassLevel(schoolType === "secondary" ? "Secondary" : "Primary");
                 setDialogOpen(true);
               }}
+              disabled={classesLoading}
             >
               New Class
             </Button>
@@ -194,106 +295,129 @@ const Classes = () => {
 
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
       {feedback && !dialogOpen && <Alert severity="info" sx={{ mb: 2 }}>{feedback}</Alert>}
-      {loading && <Typography color="text.secondary" sx={{ mb: 2 }}>Loading enrolment counts…</Typography>}
+      {(loading || classesLoading) && <Typography color="text.secondary" sx={{ mb: 2 }}>Loading classes and enrolment counts…</Typography>}
 
-      <Grid container spacing={3}>
-        {classes.map((schoolClass) => {
-          const isPrimary = schoolClass.level === "Primary";
-          return (
-            <Grid item xs={12} sm={6} md={4} key={schoolClass.id}>
-              <Card sx={{ borderRadius: 3, height: "100%" }}>
-                <CardContent sx={{ p: 2.5 }}>
-                  <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-                    <Avatar sx={{ bgcolor: isPrimary ? "#eef2ff" : "#e0f2fe", color: isPrimary ? "#4f46e5" : "#0369a1" }}>
-                      {schoolClass.name.charAt(0)}
-                    </Avatar>
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="h6" fontWeight={700}>Class {schoolClass.name}</Typography>
-                      <Chip size="small" label={schoolClass.level} color={isPrimary ? "primary" : "info"} />
-                    </Box>
-                    <Typography color="text.secondary" variant="body2">
-                      {counts.get(schoolClass.name.toLowerCase()) || 0} students
-                    </Typography>
-                  </Stack>
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>Streams</Typography>
-                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mb: canManage ? 2 : 0, minHeight: 32 }}>
-                    {(schoolClass.streams || []).map((stream) => (
-                      <Chip
-                        key={stream}
-                        size="small"
-                        label={stream}
-                        onDelete={canManage ? () => removeClassStream(schoolClass, stream) : undefined}
-                      />
-                    ))}
-                    {!schoolClass.streams?.length && (
-                      <Typography variant="body2" color="text.secondary">No streams configured</Typography>
-                    )}
-                  </Stack>
-                  {canManage && (
-                    <Stack spacing={2}>
-                      <Stack direction="row" spacing={1}>
-                        <TextField
-                          size="small"
-                          fullWidth
-                          label="Add stream"
-                          value={streamInputs[schoolClass.id] || ""}
-                          onChange={(event) =>
-                            setStreamInputs((current) => ({
-                              ...current,
-                              [schoolClass.id]: event.target.value,
-                            }))
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              addClassStream(schoolClass);
-                            }
-                          }}
-                        />
-                        <IconButton
-                          color="primary"
-                          aria-label={`Add stream to ${schoolClass.name}`}
-                          onClick={() => addClassStream(schoolClass)}
-                        >
-                          <AddIcon />
-                        </IconButton>
+      {classGroups.map((group) => (
+        <Box key={group.title || "primary-classes"} sx={{ mb: 3 }}>
+          {group.title && <Typography variant="h6" fontWeight={700} sx={{ mb: 1.5 }}>{group.title}</Typography>}
+          <Grid container spacing={3}>
+            {group.classes.map((schoolClass) => {
+              const isPrimary = schoolClass.level === "Primary";
+              return (
+                <Grid item xs={12} sm={6} md={4} key={schoolClass.id}>
+                  <Card sx={{ borderRadius: 3, height: "100%" }}>
+                    <CardContent sx={{ p: 2.5 }}>
+                      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
+                        <Avatar sx={{ bgcolor: isPrimary ? "#eef2ff" : "#e0f2fe", color: isPrimary ? "#4f46e5" : "#0369a1" }}>
+                          {schoolClass.name.charAt(0)}
+                        </Avatar>
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography variant="h6" fontWeight={700}>Class {schoolClass.name}</Typography>
+                          <Chip size="small" label={schoolClass.level} color={isPrimary ? "primary" : "info"} />
+                        </Box>
+                        <Typography color="text.secondary" variant="body2">
+                          {counts.get(schoolClass.name.toLowerCase()) || 0} students
+                        </Typography>
+                        {canManage && (
+                          <Button
+                            color="error"
+                            size="small"
+                            onClick={() => setClassToDelete(schoolClass)}
+                            disabled={classesLoading}
+                          >
+                            Delete
+                          </Button>
+                        )}
                       </Stack>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <TextField
-                          size="small"
-                          type="number"
-                          label="Promotion pass mark (%)"
-                          value={
-                            passMarkInputs[schoolClass.id] ??
-                            schoolClass.passMark ??
-                            50
-                          }
-                          inputProps={{ min: 0, max: 100 }}
-                          onChange={(event) =>
-                            setPassMarkInputs((current) => ({
-                              ...current,
-                              [schoolClass.id]: event.target.value,
-                            }))
-                          }
-                        />
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => saveClassPassMark(schoolClass)}
-                        >
-                          Save
-                        </Button>
+                      <Typography variant="subtitle2" sx={{ mb: 1 }}>Streams</Typography>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mb: canManage ? 2 : 0, minHeight: 32 }}>
+                        {(schoolClass.streams || []).map((stream) => (
+                          <Chip
+                            key={stream}
+                            size="small"
+                            label={stream}
+                            onClick={canManage && !classesLoading ? () => {
+                              setStreamEditTarget({ schoolClass, stream });
+                              setStreamEditName(stream);
+                            } : undefined}
+                            onDelete={canManage && !classesLoading ? () => removeClassStream(schoolClass, stream) : undefined}
+                          />
+                        ))}
+                        {!schoolClass.streams?.length && (
+                          <Typography variant="body2" color="text.secondary">No streams configured</Typography>
+                        )}
                       </Stack>
-                    </Stack>
-                  )}
-                </CardContent>
-              </Card>
-            </Grid>
-          );
-        })}
-      </Grid>
+                      {canManage && (
+                        <Stack spacing={2}>
+                          <Stack direction="row" spacing={1}>
+                            <TextField
+                              size="small"
+                              fullWidth
+                              label="Add stream"
+                              value={streamInputs[schoolClass.id] || ""}
+                              onChange={(event) =>
+                                setStreamInputs((current) => ({
+                                  ...current,
+                                  [schoolClass.id]: event.target.value,
+                                }))
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  addClassStream(schoolClass);
+                                }
+                              }}
+                              disabled={classesLoading}
+                            />
+                            <IconButton
+                              color="primary"
+                              aria-label={`Add stream to ${schoolClass.name}`}
+                              onClick={() => addClassStream(schoolClass)}
+                              disabled={classesLoading}
+                            >
+                              <AddIcon />
+                            </IconButton>
+                          </Stack>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="Promotion pass mark (%)"
+                              value={
+                                passMarkInputs[schoolClass.id] ??
+                                schoolClass.passMark ??
+                                50
+                              }
+                              inputProps={{ min: 0, max: 100 }}
+                              onChange={(event) =>
+                                setPassMarkInputs((current) => ({
+                                  ...current,
+                                  [schoolClass.id]: event.target.value,
+                                }))
+                              }
+                              disabled={classesLoading}
+                            />
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => saveClassPassMark(schoolClass)}
+                              disabled={classesLoading}
+                            >
+                              Save
+                            </Button>
+                          </Stack>
+                        </Stack>
+                      )}
+                    </CardContent>
+                  </Card>
+                </Grid>
+              );
+            })}
+          </Grid>
+        </Box>
+      ))}
 
-      {!loading && classes.length === 0 && (
+      {!loading && !classesLoading && classes.length === 0 && (
         <Box sx={{ py: 6, textAlign: "center" }}>
           <Typography color="text.secondary">No classes are configured yet.</Typography>
         </Box>
@@ -322,6 +446,18 @@ const Classes = () => {
               <MenuItem value="Primary">Primary</MenuItem>
               <MenuItem value="Secondary">Secondary</MenuItem>
             </TextField>
+            {classLevel === "Secondary" && (
+              <TextField
+                select
+                label="Secondary section"
+                value={classSection}
+                onChange={(event) => setClassSection(event.target.value)}
+                fullWidth
+              >
+                <MenuItem value="O'Level">O&apos;Level</MenuItem>
+                <MenuItem value="A'Level">A&apos;Level</MenuItem>
+              </TextField>
+            )}
             <TextField
               type="number"
               label="Promotion pass mark (%)"
@@ -361,6 +497,47 @@ const Classes = () => {
         <DialogActions sx={{ p: 2.5, pt: 0 }}>
           <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
           <Button variant="contained" onClick={handleCreateClass}>Create Class</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={Boolean(classToDelete)}
+        onClose={() => setClassToDelete(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Delete class?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Delete class {classToDelete?.name}? This will remove its saved streams and promotion pass mark.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClassToDelete(null)}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={confirmDeleteClass}>
+            Delete Class
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={Boolean(streamEditTarget)}
+        onClose={() => setStreamEditTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Edit stream</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            label="Stream name"
+            value={streamEditName}
+            onChange={(event) => setStreamEditName(event.target.value)}
+            sx={{ mt: 1 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setStreamEditTarget(null)}>Cancel</Button>
+          <Button variant="contained" onClick={saveStreamEdit}>Save</Button>
         </DialogActions>
       </Dialog>
     </Box>
