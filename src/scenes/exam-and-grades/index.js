@@ -286,7 +286,12 @@ const Exams = () => {
             );
             const subjectMatches =
               assignmentSubject &&
-              studentOffersSubject(student, assignmentSubject);
+              (!subjectId ||
+                matchesReference(assignment.subjectId, selectedSubject)) &&
+              studentOffersSubject(
+                student,
+                subjectId ? selectedSubject : assignmentSubject,
+              );
             return classMatches && streamMatches && subjectMatches;
           });
         }

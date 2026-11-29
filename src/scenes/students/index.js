@@ -108,7 +108,9 @@ const Students = () => {
     emergencyContact: "",
     username: "",
     lin: "Kmss",
+    subjects: [],
   });
+  const [availableSubjects, setAvailableSubjects] = React.useState([]);
   const [openSuccess, setOpenSuccess] = React.useState(false);
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
@@ -144,6 +146,31 @@ const Students = () => {
       schoolStudents.length + 1,
     );
   }, [schoolStudents.length]);
+
+  React.useEffect(() => {
+    let active = true;
+    apiRequest
+      .get("/api/subjects")
+      .then((response) => {
+        if (active) {
+          setAvailableSubjects(
+            Array.isArray(response.data?.subjects) ? response.data.subjects : [],
+          );
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(
+            requestError.response?.data?.error ||
+              requestError.response?.data?.message ||
+              "Subjects could not be loaded.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -348,6 +375,7 @@ const Students = () => {
       emergencyContact: "",
       username: "",
       lin: "Kmss",
+      subjects: [],
     });
   };
 
@@ -1028,6 +1056,34 @@ const Students = () => {
                   : ["SCI", "ARTS", "N", "E", "S", "W", "NE", "NW", "SE", "SW"]
                 ).map((stream) => (
                   <MenuItem key={stream} value={stream}>{stream}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel id="student-subjects-id">Subjects Offered</InputLabel>
+              <Select
+                labelId="student-subjects-id"
+                name="subjects"
+                multiple
+                value={studentData.subjects}
+                onChange={handleChange}
+                input={<OutlinedInput label="Subjects Offered" />}
+                renderValue={(selected) =>
+                  availableSubjects
+                    .filter((subject) =>
+                      selected.includes(String(subject._id || subject.id)),
+                    )
+                    .map((subject) => subject.name)
+                    .join(", ")
+                }
+              >
+                {availableSubjects.map((subject) => (
+                  <MenuItem
+                    key={subject._id || subject.id}
+                    value={String(subject._id || subject.id)}
+                  >
+                    {subject.name}
+                  </MenuItem>
                 ))}
               </Select>
             </FormControl>
